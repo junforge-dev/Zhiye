@@ -375,7 +375,8 @@ main[data-font='kai'] {
 .article :is(.hljs-number, .hljs-attr, .hljs-built_in, .hljs-symbol, .hljs-variable) {
   color: #b44917;
 }
-.article :is(.hljs-title, .hljs-name, .hljs-section, .hljs-selector-class, .hljs-function .hljs-title) {
+.article
+  :is(.hljs-title, .hljs-name, .hljs-section, .hljs-selector-class, .hljs-function .hljs-title) {
   color: #4b48bc;
 }
 .dark .article :is(.hljs-comment, .hljs-quote) {
@@ -585,5 +586,21 @@ main[data-outline-space='true'] .article {
   --usable: calc(100% - var(--toc-width) - var(--toc-right) - 2 * var(--gutter));
   --column: min(var(--natural-width), var(--usable));
   width: var(--column);
-  margin-inline-start: min((100% - var(--column)) / 2, var(--usable) - var(--column) + var(--gutter));
+  margin-inline-start: min(
+    (100% - var(--column)) / 2,
+    var(--usable) - var(--column) + var(--gutter)
+  );
+}
+
+[data-platform='windows'] main {
+  --body-font: 'Segoe UI', 'Microsoft YaHei', 'Microsoft YaHei UI', sans-serif;
+}
+[data-platform='windows'] main[data-font='serif'] {
+  --body-font: Georgia, SimSun, 'Noto Serif CJK SC', serif;
+}
+[data-platform='windows'] main[data-font='kai'] {
+  --body-font: 'Palatino Linotype', KaiTi, STKaiti, serif;
+}
+[data-platform='windows'] .article {
+  --mono: Consolas, 'Microsoft YaHei', monospace;
 }

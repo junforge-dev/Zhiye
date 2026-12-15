@@ -1,3 +1,5 @@
+import { windows, postWindows } from './platform'
+
 export type ReadingStyle = {
   font: 'sans' | 'serif' | 'kai'
   size: number
@@ -21,7 +23,11 @@ export interface Layout {
   fixedTitle: boolean
   dockOutline: boolean
 }
-export const initialLayout: Layout = { sidebarWidth: 0, fixedTitle: true, dockOutline: false }
+export const initialLayout: Layout = {
+  sidebarWidth: 0,
+  fixedTitle: true,
+  dockOutline: false,
+}
 export type WindowChrome = { leading: number; height: number }
 export interface Library {
   id: string
@@ -56,7 +62,8 @@ export function isHTML(path: string) {
 }
 export const baseName = (path: string) => path.split('/').at(-1) || ''
 export function resource(id: string, path: string) {
-  return 'paperres://' + id + '/' + path.split('/').map(encodeURIComponent).join('/')
+  const origin = windows ? `https://${id}.notes.zhiye.invalid` : `paperres://${id}`
+  return origin + '/' + path.split('/').map(encodeURIComponent).join('/')
 }
 export function normalized(path: string) {
   return path.normalize('NFC').toLowerCase()
@@ -69,18 +76,35 @@ export function decode(text: string) {
   }
 }
 export function localLink(id: string, path: string, link: string, root = '') {
-  const url = new URL(link, resource(id, path))
-  if (url.protocol !== 'paperres:' || url.host !== id) throw new Error('仅支持笔记文件夹内的相对路径')
+  const current = new URL(resource(id, path))
+  if (windows) link = link.replace(/\\|%5c/gi, '/').replace(/^([a-z]:\/)/i, '/$1')
+  const url = new URL(link, current)
+  const outside = new Error('仅支持笔记文件夹内的路径')
+  if (
+    url.protocol !== current.protocol ||
+    url.host !== current.host ||
+    url.username ||
+    url.password
+  )
+    throw outside
   const absolute = decode(url.pathname).normalize('NFC')
-  const base = root.normalize('NFC').replace(/\/$/, '') + '/'
-  const relative = absolute.startsWith(base) ? absolute.slice(base.length) : absolute.slice(1)
+  const base = (windows ? '/' : '') + root.normalize('NFC').replace(/\/$/, '') + '/'
+  const rooted = windows
+    ? normalized(absolute).startsWith(normalized(base))
+    : absolute.startsWith(base)
+  if (windows && /^\/[a-z]:/i.test(absolute) && !rooted) throw outside
+  const relative = rooted ? absolute.slice(base.length) : absolute.slice(1)
   return { path: relative, anchor: decode(url.hash.slice(1)) }
 }
 
 declare global {
   interface Window {
     webkit?: {
-      messageHandlers: { paper: { postMessage: (message: Record<string, unknown>) => Promise<unknown> } }
+      messageHandlers: {
+        paper: {
+          postMessage: (message: Record<string, unknown>) => Promise<unknown>
+        }
+      }
     }
     paperChrome?: WindowChrome
     paperEvent?: (action: string, value?: string) => void
@@ -90,6 +114,7 @@ export async function native<T = boolean>(
   action: string,
   params: Record<string, unknown> = {},
 ): Promise<T> {
+  if (windows) return (await postWindows(action, params)) as T
   const bridge = window.webkit?.messageHandlers?.paper
   if (!bridge) throw new Error('请通过“纸页.app”打开阅读器。')
   return (await bridge.postMessage({ action, ...params })) as T
@@ -111,7 +136,10 @@ export interface FileEntry {
   depth: number
   children?: FileEntry[]
 }
-const natural = new Intl.Collator('zh-Hans-CN', { numeric: true, sensitivity: 'base' })
+const natural = new Intl.Collator('zh-Hans-CN', {
+  numeric: true,
+  sensitivity: 'base',
+})
 const samples = [
   '读书笔记',
   '阅读的节奏.md',
@@ -137,7 +165,13 @@ export function indexNotes(lib: Library) {
       const dir = parent ? parent + '/' + name : name
       let node = folders.get(dir)
       if (!node) {
-        node = { path: dir, name, key: normalized(dir), depth: i, children: [] }
+        node = {
+          path: dir,
+          name,
+          key: normalized(dir),
+          depth: i,
+          children: [],
+        }
         folders.set(dir, node)
         siblings.push(node)
       }

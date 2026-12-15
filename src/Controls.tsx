@@ -1,3 +1,4 @@
+import { shortcut, revealLabel, windows } from './platform'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
   ChevronLeft,
@@ -94,14 +95,18 @@ export function Toolbar({
   return (
     <header>
       {hidden && (
-        <button onClick={() => act('sidebar')} title="显示侧边栏  ⌘ B" aria-label="显示侧边栏">
+        <button
+          onClick={() => act('sidebar')}
+          title={`显示侧边栏  ${shortcut('B')}`}
+          aria-label="显示侧边栏"
+        >
           <PanelLeft />
         </button>
       )}
       <button
         className="history"
         onClick={() => act('back')}
-        title="后退  ⌘ ["
+        title={`后退  ${shortcut('[')}`}
         aria-label="后退"
         disabled={!back}
       >
@@ -110,7 +115,7 @@ export function Toolbar({
       <button
         className="history"
         onClick={() => act('forward')}
-        title="前进  ⌘ ]"
+        title={`前进  ${shortcut(']')}`}
         aria-label="前进"
         disabled={!forward}
       >
@@ -135,11 +140,11 @@ export function Toolbar({
             <button
               className="external"
               onClick={() => act('reveal')}
-              title="在访达中显示"
-              aria-label="在访达中显示"
+              title={revealLabel}
+              aria-label={revealLabel}
             >
               <FolderSearch />
-              <span>在访达中显示</span>
+              <span>{revealLabel}</span>
             </button>
             <span className="divider" />
             <button
@@ -170,7 +175,7 @@ export function Toolbar({
         <>
           <button
             className="aa"
-            title="阅读排版  ⌘ ,"
+            title={`阅读排版  ${shortcut(',')}`}
             data-popup
             aria-label="阅读排版"
             aria-expanded={menu === 'style'}
@@ -211,6 +216,17 @@ export function Toolbar({
             </svg>
           </button>
         </>
+      )}
+      {windows && (
+        <button
+          className="pin-title"
+          onClick={() => act('pinTitle')}
+          aria-pressed={fixed}
+          title={(fixed ? '允许标题栏自动收起' : '固定标题栏') + '  Ctrl+Shift+T'}
+          aria-label="固定标题栏"
+        >
+          <Pin fill={fixed ? 'currentColor' : 'none'} />
+        </button>
       )}
     </header>
   )
@@ -331,7 +347,7 @@ export function StylePanel({
         value={style.font}
         onChange={(font) => modify({ font })}
         items={[
-          ['sans', '苹方'],
+          ['sans', windows ? '雅黑' : '苹方'],
           ['serif', '宋体'],
           ['kai', '楷体'],
         ]}
@@ -339,13 +355,21 @@ export function StylePanel({
       <div className="option font-size">
         <span>字号</span>
         <div className="segments">
-          <button disabled={size <= 14} onClick={() => modify({ size: size - 1 })} aria-label="减小字号">
+          <button
+            disabled={size <= 14}
+            onClick={() => modify({ size: size - 1 })}
+            aria-label="减小字号"
+          >
             <Minus />
           </button>
           <button title="跟随窗口自动调整" className="numeral" onClick={() => modify({ size: 0 })}>
             {size} {style.size ? 'px' : '自动'}
           </button>
-          <button disabled={size >= 28} onClick={() => modify({ size: size + 1 })} aria-label="增大字号">
+          <button
+            disabled={size >= 28}
+            onClick={() => modify({ size: size + 1 })}
+            aria-label="增大字号"
+          >
             <Plus />
           </button>
         </div>
@@ -437,7 +461,8 @@ export function Outline({
     let raf = 0
     function measure() {
       raf = 0
-      const edge = Math.max(pane!.getBoundingClientRect().top, bar.getBoundingClientRect().bottom) + 72
+      const edge =
+        Math.max(pane!.getBoundingClientRect().top, bar.getBoundingClientRect().bottom) + 72
       let lo = 0,
         hi = headings.length
       while (lo < hi) {
@@ -445,7 +470,8 @@ export function Outline({
         if (headings[mid].getBoundingClientRect().top <= edge) lo = mid + 1
         else hi = mid
       }
-      const last = pane!.scrollTop > 2 && pane!.scrollTop + pane!.clientHeight >= pane!.scrollHeight - 1
+      const last =
+        pane!.scrollTop > 2 && pane!.scrollTop + pane!.clientHeight >= pane!.scrollHeight - 1
       const next = headings[last ? headings.length - 1 : Math.max(0, lo - 1)]?.id || ''
       setCurrent(next)
     }
@@ -509,7 +535,9 @@ export function Outline({
           className="dock-outline"
           aria-label={label}
           aria-pressed={docked}
-          title={canDock ? (docked ? '取消固定，恢复正文居中' : label) : '加宽阅读区后可固定本页目录'}
+          title={
+            canDock ? (docked ? '取消固定，恢复正文居中' : label) : '加宽阅读区后可固定本页目录'
+          }
           aria-disabled={!canDock}
           onClick={() =>
             canDock ? setDocked(!docked) : notify('加宽窗口或收起侧栏后，即可固定本页目录')
@@ -535,7 +563,9 @@ export function Outline({
               className={current === h.id ? 'here' : ''}
               aria-current={current === h.id ? 'location' : undefined}
               title={h.title}
-              style={{ paddingInlineStart: Math.min(h.level - min, 4) * 12 + 14 }}
+              style={{
+                paddingInlineStart: Math.min(h.level - min, 4) * 12 + 14,
+              }}
               onClick={() => navigate(h.id)}
               key={i}
             >
@@ -594,7 +624,9 @@ export function FilterPanel({
         onChange={(e) => setValue(e.target.value)}
       />
       <p className={invalid ? 'invalid' : 'hint'}>
-        {invalid ? '请填写目录名，省略路径和斜杠。' : '只影响侧栏和搜索，笔记中的本地图片仍会显示。'}
+        {invalid
+          ? '请填写目录名，省略路径和斜杠。'
+          : '只影响侧栏和搜索，笔记中的本地图片仍会显示。'}
       </p>
       <div className="row">
         <button className="quiet" onClick={() => setValue(defaults.join('\n'))}>
@@ -620,7 +652,9 @@ export function Trust({ enable, close }: { enable: () => void; close: () => void
         <ShieldAlert />
         启用此页的交互？
       </div>
-      <p>仅在你信任这个 HTML 文件时开启。页面将运行本地脚本，网络资源仍受限制。切换笔记后会自动关闭。</p>
+      <p>
+        仅在你信任这个 HTML 文件时开启。页面将运行本地脚本，网络资源仍受限制。切换笔记后会自动关闭。
+      </p>
       <div className="row">
         <span className="stretch" />
         <button onClick={close}>取消</button>

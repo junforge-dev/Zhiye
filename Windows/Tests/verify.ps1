@@ -1,0 +1,74 @@
+# Intended for a disposable Windows test host only. Never modify an existing user installation.
+$ErrorActionPreference = 'Stop'
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
+  throw 'Package installation and removal require a fresh GitHub-hosted runner.'
+}
+Set-Location (Join-Path $PSScriptRoot '../..')
+$version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+$qa = (New-Item -ItemType Directory -Force 'dist/qa').FullName
+$root = Join-Path $env:RUNNER_TEMP ('Zhiye-' + [guid]::NewGuid())
+New-Item -ItemType Directory $root | Out-Null
+Write-Host "OS $([Environment]::OSVersion) $env:PROCESSOR_ARCHITECTURE"
+Get-ChildItem "$env:WINDIR/Fonts" -Name | Where-Object { $_ -match '^(msyh|simsun|simkai|mingliu|NotoSansCJK)' }
+
+$edge = Get-ChildItem -Path "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe",
+  "$env:LOCALAPPDATA\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe" -ErrorAction SilentlyContinue
+if (!$edge) {
+  $bootstrap = Join-Path $root 'WebView2.exe'
+  Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $bootstrap
+  $signature = Get-AuthenticodeSignature $bootstrap
+  if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation,') {
+    throw 'WebView2 bootstrapper did not pass signature verification'
+  }
+  $run = Start-Process $bootstrap -ArgumentList '/silent /install' -Wait -PassThru
+  if ($run.ExitCode) { throw "WebView2 install failed $($run.ExitCode)" }
+} else {
+  Write-Host "WebView2 $($edge.VersionInfo.ProductVersion)"
+}
+
+function Test-ZhiyePackage([string] $folder) {
+  foreach ($file in @('Zhiye.exe', 'Zhiye.exe.config','examples\读书笔记\阅读的节奏.md',
+    'examples\技术手记\assets\book.svg','examples\使用说明.md','使用说明.txt',
+    'runtimes\win-x64\native\WebView2Loader.dll', 'runtimes\win-arm64\native\WebView2Loader.dll',
+    'runtimes\win-x86\native\WebView2Loader.dll')) {
+    if (!(Test-Path (Join-Path $folder $file))) { throw "Missing $file" }
+  }
+  $exe = Join-Path $folder 'Zhiye.exe'
+  if ((Get-FileHash $exe).Hash -ne (Get-FileHash dist/windows/Zhiye/Zhiye.exe).Hash) { throw 'Executable mismatch' }
+  $app = Start-Process $exe -PassThru
+  try {
+    $ready = $false
+    foreach ($n in 1..50) {
+      Start-Sleep -Milliseconds 400
+      $app.Refresh()
+      if ($app.HasExited) { throw "Process quit unexpectedly: $($app.ExitCode)" }
+      $child = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id) AND Name='msedgewebview2.exe'"
+      if ($child -and $app.MainWindowTitle -eq '纸页' -and $app.Responding) { $ready = $true; break }
+    }
+    if (!$ready) { throw "Window could not start: $($app.MainWindowTitle)" }
+    Start-Sleep -Seconds 2
+    if ($app.HasExited -or !$app.Responding) { throw 'Reader stopped responding' }
+    Write-Host "PASS launched packaged reader and WebView2 from $folder"
+  } finally {
+    if (!$app.HasExited) {
+      $null = $app.CloseMainWindow()
+      if (!$app.WaitForExit(8000)) { $app.Kill($true); throw 'Shutdown timed out' }
+    }
+  }
+}
+
+$portable = Join-Path $root '免安装 测试'
+Expand-Archive "dist/packages/Zhiye-$version-Windows-Portable.zip" $portable
+Test-ZhiyePackage (Join-Path $portable 'Zhiye')
+
+$installation = Join-Path $root '安装 测试'
+$setup = "dist/packages/Zhiye-$version-Windows-Setup.exe"
+$argsInstall = '/VERYSILENT /NORESTART /SUPPRESSMSGBOXES /SP- /DIR="' + $installation + '"'
+$run = Start-Process $setup -ArgumentList $argsInstall -PassThru -Wait
+if ($run.ExitCode) { throw "Install failed $($run.ExitCode)" }
+Test-ZhiyePackage $installation
+$uninstaller = Get-ChildItem "$installation/unins*.exe" | Select-Object -First 1
+$run = Start-Process $uninstaller.FullName -ArgumentList '/VERYSILENT /NORESTART /SUPPRESSMSGBOXES' -PassThru -Wait
+if ($run.ExitCode -or (Test-Path "$installation/Zhiye.exe")) { throw 'Uninstall failed' }
+if (!(Test-Path "$env:LOCALAPPDATA/Zhiye/preferences.json")) { throw 'Preference file missing after uninstall' }
+Write-Host 'PASS installer, normal exit, uninstaller, retained preferences'

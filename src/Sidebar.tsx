@@ -1,3 +1,4 @@
+import { windows, shortcut } from './platform'
 import {
   useMemo,
   useLayoutEffect,
@@ -110,7 +111,8 @@ export function Sidebar({
     const node = tree.current
     if (!node || index < 0 || hide) return
     if (index * unit < node.scrollTop) node.scrollTop = index * unit
-    else if ((index + 1) * unit > node.scrollTop + height) node.scrollTop = (index + 1) * unit - height
+    else if ((index + 1) * unit > node.scrollTop + height)
+      node.scrollTop = (index + 1) * unit - height
     if (node.scrollTop !== top) setMetrics((m) => ({ ...m, top: node.scrollTop }))
   }
   const reveal = useRef('')
@@ -201,42 +203,49 @@ export function Sidebar({
   const end = Math.min(rows.length, start + Math.ceil(height / unit) + 16)
   const activeRow = cursor >= start && cursor < end ? 'note-row-' + cursor : undefined
 
+  const searchField = (
+    <label className="search">
+      <Search />
+      <input
+        id="query"
+        value={keyword}
+        spellCheck={false}
+        autoComplete="off"
+        placeholder={windows ? '搜索笔记' : '搜索文件名或路径'}
+        aria-label="搜索笔记"
+        title={`按文件名或路径搜索  ${shortcut('K')}`}
+        aria-controls="note-tree"
+        onChange={(e) => setKeyword(e.target.value)}
+        onKeyDown={keys}
+      />
+      {keyword ? (
+        <button
+          aria-label="清空搜索"
+          onClick={() => {
+            setKeyword('')
+            document.querySelector<HTMLInputElement>('#query')?.focus()
+          }}
+        >
+          <X />
+        </button>
+      ) : (
+        <kbd>{shortcut('K')}</kbd>
+      )}
+    </label>
+  )
   return (
     <aside id="files" className={hide ? 'hide' : ''} aria-label="笔记文件栏" inert={hide}>
       <div className="sidebar-top">
-        <span className="stretch" />
-        <button aria-label="隐藏侧边栏" title="隐藏侧边栏  ⌘ B" onClick={() => act('sidebar')}>
+        {windows ? searchField : <span className="stretch" />}
+        <button
+          aria-label="隐藏侧边栏"
+          title={`隐藏侧边栏  ${shortcut('B')}`}
+          onClick={() => act('sidebar')}
+        >
           <PanelLeft />
         </button>
       </div>
-      <label className="search">
-        <Search />
-        <input
-          id="query"
-          value={keyword}
-          spellCheck={false}
-          autoComplete="off"
-          placeholder="搜索文件名或路径"
-          aria-label="搜索笔记"
-          title="按文件名或路径搜索  ⌘ K"
-          aria-controls="note-tree"
-          onChange={(e) => setKeyword(e.target.value)}
-          onKeyDown={keys}
-        />
-        {keyword ? (
-          <button
-            aria-label="清空搜索"
-            onClick={() => {
-              setKeyword('')
-              document.querySelector<HTMLInputElement>('#query')?.focus()
-            }}
-          >
-            <X />
-          </button>
-        ) : (
-          <kbd>⌘ K</kbd>
-        )}
-      </label>
+      {!windows && searchField}
       <div className="section-title">
         <span className="library-name truncate" title={name}>
           {name}
@@ -244,7 +253,7 @@ export function Sidebar({
         <span className="stretch" />
         <button
           className="open-folder"
-          title="打开文件夹  ⌘ O"
+          title={`打开文件夹  ${shortcut('O')}`}
           aria-label="打开文件夹"
           onClick={() => act('choose')}
         >
@@ -255,7 +264,7 @@ export function Sidebar({
           aria-label="刷新笔记库"
           aria-busy={refreshing}
           disabled={refreshing}
-          title="刷新笔记库和当前笔记  ⌘ R"
+          title={`刷新笔记库和当前笔记  ${shortcut('R')}`}
           onClick={() => act('reload')}
         >
           <RefreshCw />

@@ -1,0 +1,21 @@
+纸页  ·  Windows
+
+打开 Zhiye.exe。首次启动会打开示例笔记，按 Ctrl+O 选择自己的笔记文件夹。
+免安装版请先完整解压，保留旁边的 DLL、runtimes 和 examples 文件夹。
+
+支持 Windows 10 22H2、Windows 11，使用 .NET Framework 4.8 和 Microsoft Edge WebView2。
+缺少或需要更新 WebView2 时，请从微软官网下载 Evergreen 运行时。
+https://developer.microsoft.com/microsoft-edge/webview2/#download-section
+
+Ctrl+K    搜索文件名或路径
+Ctrl+F    在当前笔记中查找
+Ctrl+B    显示或收起侧栏
+Ctrl+J    在资源管理器中显示原文件
+Ctrl+R    刷新目录、当前笔记和本地资源，也可以按 F5
+Ctrl+,    调整字号、字体、版心和外观
+Ctrl+Shift+T    固定标题栏或允许自动收起
+Alt+左 / 右    后退或前进
+
+纸页只读。编辑时可用 Typora 或其他编辑器。HTML 笔记默认禁用脚本，只对可信网页临时启用交互。
+阅读偏好及 WebView2 数据位于 %LOCALAPPDATA%\Zhiye。卸载保留这些数据，也不会删除笔记。
+下载与说明    https://junforge-dev.github.io/Zhiye/

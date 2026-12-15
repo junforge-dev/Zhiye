@@ -1,3 +1,4 @@
+import { shortcut, revealLabel, windows } from './platform'
 import {
   useCallback,
   useRef,
@@ -59,7 +60,9 @@ function Paper() {
   const [version, setVersion] = useState(0)
   const [style, setStyle] = useState<ReadingStyle>(initialStyle)
   const [layout, setLayout] = useState<Layout>(initialLayout)
-  const [chrome, setChrome] = useState<WindowChrome>(window.paperChrome || { leading: 0, height: 52 })
+  const [chrome, setChrome] = useState<WindowChrome>(
+    window.paperChrome || { leading: 0, height: windows ? 56 : 52 },
+  )
   const [failure, setFailure] = useState('')
   const [hidden, setHidden] = useState(narrow.matches)
   const [night, setNight] = useState(dark.matches)
@@ -80,7 +83,8 @@ function Paper() {
   const turns = useRef(0)
   const data = vault?.data
   const room = useRoomForOutline()
-  const reserved = layout.dockOutline && room && !!page.path && !isHTML(page.path) && outline.length > 0
+  const reserved =
+    layout.dockOutline && room && !!page.path && !isHTML(page.path) && outline.length > 0
   const docked = reserved && !folded
   useLayoutEffect(() => {
     if (reserved && menu === 'outline') {
@@ -141,9 +145,10 @@ function Paper() {
       setPage(next)
       active.current = next
       if (next.path && library.current) {
-        void native('remember', { id: library.current.data.id, path: next.path }).catch((e) =>
-          notify(message(e)),
-        )
+        void native('remember', {
+          id: library.current.data.id,
+          path: next.path,
+        }).catch((e) => notify(message(e)))
       }
     },
     [notify],
@@ -157,7 +162,14 @@ function Paper() {
       if (!path) return
       savePlace(h.pages[h.at])
       h.at = index
-      display({ ...to, path, anchor: to.position === undefined ? to.anchor : undefined }, 'jump')
+      display(
+        {
+          ...to,
+          path,
+          anchor: to.position === undefined ? to.anchor : undefined,
+        },
+        'jump',
+      )
     },
     [display],
   )
@@ -197,7 +209,7 @@ function Paper() {
         const previous = library.current
         const same = previous?.data.id === data.id
         if (same && data.error && active.current.path) {
-          notify('笔记库暂时无法读取，已保留上次内容。可按 ⌘ R 重试。')
+          notify(`笔记库暂时无法读取，已保留上次内容。可按 ${shortcut('R')} 重试。`)
           return
         }
         const idx = indexNotes(data)
@@ -324,7 +336,7 @@ function Paper() {
         const imageChanged =
           !isHTML(here) &&
           event.paths.some((p) => /\.(png|svg|gif|jpe?g|avif|webp|bmp)$/i.test(p)) &&
-          Array.from(document.querySelectorAll<HTMLImageElement>('article img[src^="paperres:"]')).some(
+          Array.from(document.querySelectorAll<HTMLImageElement>('article img[data-local]')).some(
             (img) => changes.has(normalized(decode(new URL(img.src).pathname.slice(1)))),
           )
         if (
@@ -399,11 +411,17 @@ function Paper() {
           break
         case 'back':
         case 'forward':
-          visitHistory(historyTarget(trail.current, library.current?.idx, command === 'back' ? -1 : 1))
+          visitHistory(
+            historyTarget(trail.current, library.current?.idx, command === 'back' ? -1 : 1),
+          )
           break
         case 'typora':
         case 'reveal':
-          if (value || path) await native(command, { path: value || path, id: library.current?.data.id })
+          if (value || path)
+            await native(command, {
+              path: value || path,
+              id: library.current?.data.id,
+            })
           break
       }
     } catch (error) {
@@ -422,6 +440,14 @@ function Paper() {
       if (e.key === 'Escape') {
         if (menu !== 'none') close()
         else if (narrow.matches) setHidden(true)
+      }
+      if (
+        windows &&
+        (e.key === 'F5' || (e.altKey && ['ArrowLeft', 'ArrowRight'].includes(e.key)))
+      ) {
+        e.preventDefault()
+        void act(e.key === 'F5' ? 'reload' : e.key === 'ArrowLeft' ? 'back' : 'forward')
+        return
       }
       if (!e.metaKey && !e.ctrlKey) return
       const commands: Record<string, string> = {
@@ -592,7 +618,7 @@ function Paper() {
               )}
               <button onClick={() => act('reveal', ctx.item.path)}>
                 <FolderSearch />
-                在访达中显示
+                {revealLabel}
               </button>
             </>
           )}

@@ -1,3 +1,4 @@
+import { shortcut } from './platform'
 import { useEffect, useRef, useState, memo, type MouseEvent, type ReactNode } from 'react'
 import { FileQuestion, FolderOpen, BookOpen, X, ZoomIn, ZoomOut, Scan } from 'lucide-react'
 import { cleanChunk, nextFrame, parseNote } from './markdown'
@@ -156,7 +157,11 @@ function bookmark(pane: HTMLElement, article: HTMLElement, next: DocumentFragmen
     for (let step = 0; step < Math.min(260, next.children.length); step++) {
       const index = near + (step % 2 === 1 ? 1 : -1) * Math.ceil(step / 2)
       const candidate = next.children[index]
-      if (candidate && candidate.tagName === old.tagName && candidate.textContent?.startsWith(text)) {
+      if (
+        candidate &&
+        candidate.tagName === old.tagName &&
+        candidate.textContent?.startsWith(text)
+      ) {
         const top = old.getBoundingClientRect().top
         return () => {
           pane.scrollTop += candidate.getBoundingClientRect().top - top
@@ -213,13 +218,21 @@ function ZoomPhoto({ image, close }: { image: { src: string; alt: string }; clos
         />
       </div>
       <div className="photo-tools">
-        <button title="缩小" disabled={zoom <= 1} onClick={() => setZoom((z) => Math.max(1, z - 0.5))}>
+        <button
+          title="缩小"
+          disabled={zoom <= 1}
+          onClick={() => setZoom((z) => Math.max(1, z - 0.5))}
+        >
           <ZoomOut />
         </button>
         <button title="适应窗口" onClick={() => setZoom(1)}>
           <Scan />
         </button>
-        <button title="放大" disabled={zoom >= 4} onClick={() => setZoom((z) => Math.min(4, z + 0.5))}>
+        <button
+          title="放大"
+          disabled={zoom >= 4}
+          onClick={() => setZoom((z) => Math.min(4, z + 0.5))}
+        >
           <ZoomIn />
         </button>
         <button title="关闭图片" onClick={close}>
@@ -283,7 +296,7 @@ export const Reader = memo(function Reader({
         pane = scroller.current!
       // Avoid reflow on unrelated saves. Refresh local image URLs as necessary.
       if (source === lastText.current && !first.current) {
-        article.querySelectorAll<HTMLImageElement>('img[src^="paperres:"]').forEach((img) => {
+        article.querySelectorAll<HTMLImageElement>('img[data-local]').forEach((img) => {
           const url = new URL(img.src)
           url.searchParams.set('v', String(version))
           img.src = url.href
@@ -361,7 +374,7 @@ export const Reader = memo(function Reader({
       .catch((error) => {
         if (!signal.aborted) {
           if (!first.current) {
-            notify('暂时无法更新，已保留上次内容。可按 ⌘ R 重试。')
+            notify(`暂时无法更新，已保留上次内容。可按 ${shortcut('R')} 重试。`)
           } else {
             setIssue(String(error.message || error))
             setOutline([])
@@ -407,7 +420,10 @@ export const Reader = memo(function Reader({
             if (!jump(next.anchor)) notify('未找到对应的小节')
           } else scroller.current?.scrollTo({ top: 0 })
         } else if (/\.(png|jpe?g|webp|bmp|gif|avif|svg)$/i.test(next.path)) {
-          setPhoto({ src: resource(id, next.path), alt: link.textContent || '' })
+          setPhoto({
+            src: resource(id, next.path),
+            alt: link.textContent || '',
+          })
         } else follow(next)
       } else if (img && img.src && img.naturalWidth) setPhoto({ src: img.src, alt: img.alt })
     } catch (error) {

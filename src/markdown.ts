@@ -1,3 +1,4 @@
+import { windows } from './platform'
 import DOMPurify from 'dompurify'
 import Renderer from './render.worker?worker&inline'
 import { localLink, resource, type RenderResult } from './model'
@@ -64,6 +65,10 @@ DOMPurify.addHook('uponSanitizeAttribute', (node, attr) => {
     // Only pass a pathname to the private, root-constrained scheme. Never navigate file: URLs.
     attr.attrValue = attr.attrValue.slice(7)
   }
+  // A Windows drive letter is a path, not a URL scheme. Keep it relative
+  // to the private resource origin for DOMPurify, then check the actual root.
+  if (windows && /^(src|href)$/.test(attr.attrName) && /^[a-z]:(?:[\\/]|%5c)/i.test(attr.attrValue))
+    attr.attrValue = '/' + attr.attrValue
   if (attr.attrName === 'class') {
     const appClass =
       /^(?:app|popover|toast|modal|find|scrim|loading|photo|sidebar|tree|tree-row|settings-menu|find-tools|brand|section-title|segments|history|context|style-panel|outline|divider|interactive|aa|library-menu|article|panel-head|stretch|scroller|blank|row|match|hide|trail|book|search)$/
@@ -158,6 +163,7 @@ export function cleanChunk(html: string, id: string, path: string, version: numb
       const url = new URL(resource(id, next.path))
       url.hash = next.anchor
       url.searchParams.set('v', String(version))
+      img.dataset.local = ''
       img.src = url.href
     } catch {
       img.removeAttribute('src')

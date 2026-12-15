@@ -1257,3 +1257,38 @@ button.default:hover:not(:disabled) {
   background-color: #ffac47;
   color: #100b15;
 }
+
+/* The native Windows caption already provides a drag region and window controls. */
+:root[data-platform='windows'] {
+  font-family: 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
+}
+[data-platform='windows'] .sidebar-top {
+  padding-inline: 0.93rem 0.6rem;
+  gap: 0.45rem;
+}
+[data-platform='windows'] .search {
+  margin: 0;
+  min-width: 0;
+  flex: 1;
+}
+[data-platform='windows'] .search kbd {
+  font-family: 'Segoe UI', sans-serif;
+  white-space: nowrap;
+}
+[data-platform='windows'] .pin-title {
+  margin-left: 0.25rem;
+}
+[data-platform='windows'] .pin-title .lucide {
+  width: 1.04rem;
+  height: 1.04rem;
+}
+[data-platform='windows'] .segments .serif {
+  font-family: SimSun, serif;
+}
+[data-platform='windows'] .segments .kai {
+  font-family: KaiTi, STKaiti, serif;
+}
+[data-platform='windows'] * {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
