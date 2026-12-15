@@ -26,6 +26,7 @@ if (!$edge) {
   Write-Host "WebView2 $($edge.VersionInfo.ProductVersion)"
 }
 
+$prefs = Join-Path $env:LOCALAPPDATA 'Zhiye/preferences.json'
 function Test-ZhiyePackage([string] $folder) {
   foreach ($file in @('Zhiye.exe', 'Zhiye.exe.config','examples\读书笔记\阅读的节奏.md',
     'examples\技术手记\assets\book.svg','examples\使用说明.md','使用说明.txt',
@@ -46,7 +47,16 @@ function Test-ZhiyePackage([string] $folder) {
       if ($child -and $app.MainWindowTitle -eq '纸页' -and $app.Responding) { $ready = $true; break }
     }
     if (!$ready) { throw "Window could not start: $($app.MainWindowTitle)" }
-    Start-Sleep -Seconds 2
+    foreach ($n in 1..80) {
+      if ($app.HasExited) { throw 'Reader stopped before showing a note' }
+      if (Test-Path $prefs) {
+        $note = (Get-Content $prefs -Raw -Encoding utf8 | ConvertFrom-Json).Last
+        if ($note -eq '读书笔记/阅读的节奏.md') { break }
+      }
+      Start-Sleep -Milliseconds 250
+    }
+    if ($note -ne '读书笔记/阅读的节奏.md') { throw 'Initial note preference was not written before exit' }
+    Start-Sleep -Milliseconds 800
     if ($app.HasExited -or !$app.Responding) { throw 'Reader stopped responding' }
     Write-Host "PASS launched packaged reader and WebView2 from $folder"
   } finally {
@@ -59,20 +69,6 @@ function Test-ZhiyePackage([string] $folder) {
 
 $portable = Join-Path $root '免安装 测试'
 Expand-Archive "dist/packages/Zhiye-$version-Windows-Portable.zip" $portable
-Test-ZhiyePackage (Join-Path $portable 'Zhiye')
-
-$installation = Join-Path $root '安装 测试'
-$setup = "dist/packages/Zhiye-$version-Windows-Setup.exe"
-$argsInstall = '/VERYSILENT /NORESTART /SUPPRESSMSGBOXES /SP- /DIR="' + $installation + '"'
-$run = Start-Process $setup -ArgumentList $argsInstall -PassThru -Wait
-if ($run.ExitCode) { throw "Install failed $($run.ExitCode)" }
-Test-ZhiyePackage $installation
-$uninstaller = Get-ChildItem "$installation/unins*.exe" | Select-Object -First 1
-$run = Start-Process $uninstaller.FullName -ArgumentList '/VERYSILENT /NORESTART /SUPPRESSMSGBOXES' -PassThru -Wait
-if ($run.ExitCode -or (Test-Path "$installation/Zhiye.exe")) { throw 'Uninstall failed' }
-if (!(Test-Path "$env:LOCALAPPDATA/Zhiye/preferences.json")) { throw 'Preference file missing after uninstall' }
-Write-Host 'PASS installer, normal exit, uninstaller, retained preferences'
-
 # Reference the same binaries as the end user without shipping test hooks.
 dotnet build Windows/Tests/Zhiye.Tests.csproj -c Release "-p:Version=$version" --nologo
 if ($LASTEXITCODE) { throw 'Test build failed' }
@@ -81,3 +77,18 @@ Copy-Item "$portable/Zhiye" $testApp -Recurse
 Copy-Item 'Windows/Tests/bin/Release/net48/Zhiye.Tests.exe*' $testApp
 & "$testApp/Zhiye.Tests.exe" $root $qa
 if ($LASTEXITCODE) { throw 'Reader checks failed' }
+
+Test-ZhiyePackage (Join-Path $portable 'Zhiye')
+
+$installation = Join-Path $root '安装 测试'
+$setup = "dist/packages/Zhiye-$version-Windows-Setup.exe"
+$argsInstall = '/VERYSILENT /NORESTART /SUPPRESSMSGBOXES /SP- /DIR="' + $installation + '"'
+$run = Start-Process $setup -ArgumentList $argsInstall -PassThru -Wait
+if ($run.ExitCode) { throw "Install failed $($run.ExitCode)" }
+Test-ZhiyePackage $installation
+$before = (Get-FileHash $prefs).Hash
+$uninstaller = Get-ChildItem "$installation/unins*.exe" | Select-Object -First 1
+$run = Start-Process $uninstaller.FullName -ArgumentList '/VERYSILENT /NORESTART /SUPPRESSMSGBOXES' -PassThru -Wait
+if ($run.ExitCode -or (Test-Path "$installation/Zhiye.exe")) { throw 'Uninstall failed' }
+if (!(Test-Path $prefs) -or $before -ne (Get-FileHash $prefs).Hash) { throw 'Preferences changed after uninstall' }
+Write-Host 'PASS installer, normal exit, uninstaller, retained preferences'

@@ -14,9 +14,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '10.0.x'
+      - name: Check the preinstalled .NET SDK
+        run: dotnet --list-sdks
       - name: Build the reader, portable ZIP and per-user installer
         shell: pwsh
         run: ./Windows/build.ps1
