@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>纸页 · 本地 Markdown 与 HTML 阅读器</title>
+  <meta name="description" content="打开一个文件夹，一起阅读 Markdown 笔记和收藏的 HTML 网页。 适用于 Apple 芯片的 Mac。">
+  <meta name="theme-color" content="#fcfbf8">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:title" content="纸页 · 本地 Markdown 与 HTML 阅读器">
+  <meta property="og:description" content="打开一个文件夹，一起阅读 Markdown 笔记和收藏的 HTML 网页。 适用于 Apple 芯片的 Mac。">
+  <meta property="og:image" content="https://junforge-dev.github.io/Zhiye/images/reading.png">
+  <meta property="og:url" content="https://junforge-dev.github.io/Zhiye/">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="canonical" href="https://junforge-dev.github.io/Zhiye/">
+  <link rel="icon" type="image/png" href="images/icon.png">
+  <link rel="apple-touch-icon" href="images/icon.png">
+  <link rel="stylesheet" href="site.css">
+  <script src="site.js" defer></script>
+</head>
+<body class="paper">
+  <header class="bar">
+    <div class="wrap">
+      <a href="./" class="mark" aria-label="纸页 首页"><img src="images/icon.png" width="50" height="50" alt="">纸页</a>
+      <nav aria-label="项目导航"><a class="jump" href="https://junforge-dev.github.io/OneLedger/">OneLedger<svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a><span class="divider" aria-hidden="true"></span><a class="jump git" href="https://github.com/junforge-dev/Zhiye"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="currentColor" stroke="none" d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>GitHub<svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></nav>
+    </div>
+  </header>
+  <div class="stage">
+  <main class="wrap">
+    <div class="intro">
+      <h1>本地笔记，<br>静下来读。</h1>
+      <p class="summary">打开一个文件夹，一起阅读 Markdown 笔记和收藏的 <span class="together">HTML 网页。</span></p>
+      <div class="actions"><a href="https://github.com/junforge-dev/Zhiye/releases/download/v1.3.0/Zhiye-1.3.0-macOS-arm64.dmg" class="primary"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="currentColor" stroke="none" d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg>下载 Mac 版</a><a class="jump help" href="https://github.com/junforge-dev/Zhiye#下载与安装" data-dialog="install" aria-haspopup="dialog">安装说明<svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></div>
+      <p class="version">v1.3.0 · macOS 14+ · Apple 芯片</p>
+    </div>
+    <section class="gallery" aria-label="纸页 界面展示">
+      <div class="leaves" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+      <div id="surface" class="media">
+        <a class="photo" href="images/reading.png" aria-label="放大阅读截图" aria-haspopup="dialog">
+          <img src="images/reading.png" width="1536" height="1024" fetchpriority="high" alt="在本地文件树旁阅读 Markdown 笔记《阅读的节奏》" id="screen">
+          <span class="zoom"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 15 6 6"/><path d="m15 9 6-6"/><path d="M21 16v5h-5"/><path d="M21 8V3h-5"/><path d="M3 16v5h5"/><path d="m3 21 6-6"/><path d="M3 8V3h5"/><path d="M9 9 3 3"/></svg></span>
+        </a>
+
+      </div>
+      <div class="tabs" aria-label="切换展示内容">
+          <a id="tab-reading" href="images/reading.png" data-key="reading" data-alt="在本地文件树旁阅读 Markdown 笔记《阅读的节奏》" class="tab selected" aria-label="阅读截图"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v16"/><path d="M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z"/></svg><span>阅读</span></a>
+          <a id="tab-outline" href="images/outline.png" data-key="outline" data-alt="将本页目录固定在阅读区右侧" class="tab" aria-label="目录截图"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h.01"/><path d="M3 12h.01"/><path d="M3 19h.01"/><path d="M8 5h13"/><path d="M8 12h13"/><path d="M8 19h13"/></svg><span>目录</span></a>
+          <a id="tab-layout" href="images/layout.png" data-key="layout" data-alt="在排版面板调整字体、行距、版心与配色" class="tab" aria-label="排版截图"><span class="type" aria-hidden="true">Aa</span><span>排版</span></a>
+          <a id="tab-html" href="images/html.png" data-key="html" data-alt="纸页正在显示带有本地样式的 HTML 网页收藏" class="tab" aria-label="网页截图"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg><span>网页</span></a>
+      </div>
+    </section>
+  </main>
+  </div>
+  <footer class="wrap"><span>纸页 · Zhiye</span><nav aria-label="更多信息"><a class="jump" href="https://github.com/junforge-dev/Zhiye/releases">版本记录<svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a><a class="jump" href="https://github.com/junforge-dev/Zhiye/issues">反馈问题<svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></nav></footer>
+  <dialog id="install" class="panel" aria-labelledby="install-heading">
+    <header><h2 id="install-heading">安装说明</h2><button type="button" class="close" aria-label="关闭" data-close><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></header>
+    <ol>
+      <li>确认电脑使用 Apple 芯片，运行 macOS 14 或更高版本。</li>
+      <li>下载 DMG 并核对校验值。打开磁盘映像，把「纸页」拖到「应用程序」。</li>
+      <li>启动纸页，按 <kbd>⌘ O</kbd> 打开笔记文件夹。在其他工具里编辑后，按 <kbd>⌘ R</kbd> 刷新笔记库。</li>
+    </ol>
+    <p>纸页仅读取笔记。安装包使用临时签名，未经 Apple 公证。请仅在确认来源和校验值后打开。</p>
+    <div class="panel-links"><a class="jump" href="https://github.com/junforge-dev/Zhiye/releases/download/v1.3.0/SHA256SUMS.txt">SHA-256 校验值<svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a><a class="jump" href="https://github.com/junforge-dev/Zhiye#readme">使用指南<svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></div>
+  </dialog>
+
+  <dialog id="viewer" aria-label="放大查看截图">
+    <div class="view">
+      <img src="images/reading.png" alt="" width="1536" height="1024">
+      <div class="controls">
+        <button type="button" data-slide="-1" aria-label="上一张"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+        <span aria-live="polite"></span>
+        <button type="button" data-slide="1" aria-label="下一张"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>
+        <button type="button" class="close" data-close aria-label="关闭"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+      </div>
+    </div>
+  </dialog>
+  <!-- 线条图标使用 Lucide，品牌图标来自 Simple Icons。参见 THIRD-PARTY-NOTICES.txt。 -->
+</body>
+</html>
