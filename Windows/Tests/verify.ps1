@@ -12,6 +12,7 @@ Write-Host "OS $([Environment]::OSVersion) $env:PROCESSOR_ARCHITECTURE"
 Get-ChildItem "$env:WINDIR/Fonts" -Name | Where-Object { $_ -match '^(msyh|simsun|simkai|mingliu|NotoSansCJK)' }
 
 $edge = Get-ChildItem -Path "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe",
+  "$env:ProgramFiles\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe",
   "$env:LOCALAPPDATA\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe" -ErrorAction SilentlyContinue
 if (!$edge) {
   $bootstrap = Join-Path $root 'WebView2.exe'
@@ -35,7 +36,7 @@ function Test-ZhiyePackage([string] $folder) {
     if (!(Test-Path (Join-Path $folder $file))) { throw "Missing $file" }
   }
   $exe = Join-Path $folder 'Zhiye.exe'
-  if ((Get-FileHash $exe).Hash -ne (Get-FileHash dist/windows/Zhiye/Zhiye.exe).Hash) { throw 'Executable mismatch' }
+  if ((Get-FileHash $exe).Hash -ne $reference) { throw 'Executable mismatch' }
   $app = Start-Process $exe -PassThru
   try {
     $ready = $false
@@ -70,11 +71,19 @@ function Test-ZhiyePackage([string] $folder) {
 $portable = Join-Path $root '免安装 测试'
 Expand-Archive "dist/packages/Zhiye-$version-Windows-Portable.zip" $portable
 # Reference the same binaries as the end user without shipping test hooks.
-dotnet build Windows/Tests/Zhiye.Tests.csproj -c Release "-p:Version=$version" --nologo
-if ($LASTEXITCODE) { throw 'Test build failed' }
+$reference = (Get-FileHash "$portable/Zhiye/Zhiye.exe").Hash
+if (!(Test-Path dist/test-host/Zhiye.Tests.exe)) {
+  if ((Get-FileHash dist/windows/Zhiye/Zhiye.exe).Hash -ne $reference) { throw 'ZIP mismatch' }
+  dotnet build Windows/Tests/Zhiye.Tests.csproj -c Release "-p:Version=$version" --nologo
+  if ($LASTEXITCODE) { throw 'Test build failed' }
+  New-Item -ItemType Directory -Force 'dist/test-host' | Out-Null
+  Copy-Item 'Windows/Tests/bin/Release/net48/Zhiye.Tests.exe*' 'dist/test-host/'
+}
+Write-Host "Zhiye.exe SHA256 $reference"
+Get-ChildItem 'dist/packages' -File | ForEach-Object { Write-Host $_.Name (Get-FileHash $_.FullName).Hash }
 $testApp = Join-Path $root 'test-reader'
 Copy-Item "$portable/Zhiye" $testApp -Recurse
-Copy-Item 'Windows/Tests/bin/Release/net48/Zhiye.Tests.exe*' $testApp
+Copy-Item 'dist/test-host/Zhiye.Tests.exe*' $testApp
 & "$testApp/Zhiye.Tests.exe" $root $qa
 if ($LASTEXITCODE) { throw 'Reader checks failed' }
 

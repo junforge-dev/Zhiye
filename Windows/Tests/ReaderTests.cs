@@ -37,7 +37,14 @@ internal static class ReaderTests
     private static async Task Shot(string name)
     {
         await Task.Delay(350);
-        using var file = File.Create(Path.Combine(output, name + ".png"));
+        var fileName = Path.Combine(output, name + ".png");
+        if (await JS("devicePixelRatio") == "2")
+        {
+            var png = JObject.Parse(await Web.CallDevToolsProtocolMethodAsync("Page.captureScreenshot", "{}"));
+            File.WriteAllBytes(fileName, Convert.FromBase64String(png.Value<string>("data")!));
+            return;
+        }
+        using var file = File.Create(fileName);
         await Web.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, file);
     }
 
@@ -139,6 +146,10 @@ internal static class ReaderTests
         Console.WriteLine("WebView " + Web.Environment.BrowserVersionString);
         await Until("document.querySelector('article h1')?.innerText==='阅读的节奏'", "shipped examples render");
         Console.WriteLine("viewport " + await JS("[innerWidth,innerHeight,devicePixelRatio]"));
+        // Capture real high-DPI screenshots using WebView2's device emulation.
+        await Web.CallDevToolsProtocolMethodAsync("Emulation.setDeviceMetricsOverride",
+            JsonConvert.SerializeObject(new { width = 1536, height = 1024, deviceScaleFactor = 2, mobile = false }));
+        await Until("devicePixelRatio===2 && innerWidth===1536", "high DPI layout");
         await Shot("windows");
         await JS("document.querySelector('.aa').click()");
         await Until("document.querySelector('.style-panel')", "display typography");
@@ -156,6 +167,7 @@ internal static class ReaderTests
         await Shot("windows-html");
         window.Send("back");
         await Until("document.querySelector('article h1')?.innerText==='阅读的节奏'", "return to example");
+        await Web.CallDevToolsProtocolMethodAsync("Emulation.clearDeviceMetricsOverride", "{}");
         view.Size = new Size(900, 660);
         await Shot("windows-small");
         example.Hide();
@@ -165,6 +177,7 @@ internal static class ReaderTests
     public static int Main(string[] args)
     {
         Console.OutputEncoding = Encoding.UTF8;
+        Console.WriteLine("Reader CPU " + Environment.GetEnvironmentVariable("PROCESSOR_ARCHITECTURE"));
         string temp = args[0];
         output = args[1];
         Application.EnableVisualStyles();
