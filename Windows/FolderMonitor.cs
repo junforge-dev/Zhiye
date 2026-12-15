@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Threading;
 
@@ -12,6 +13,7 @@ internal sealed class FolderMonitor : IDisposable
     private readonly HashSet<string> pending = new(StringComparer.OrdinalIgnoreCase);
     private readonly FileSystemWatcher source;
     private readonly Timer timer;
+    private readonly Stopwatch burst = new();
     private bool refresh, overflow, disposed;
     private readonly Action<string[], bool, bool> publish;
 
@@ -37,13 +39,26 @@ internal sealed class FolderMonitor : IDisposable
 
     private void Add(string? name, bool tree)
     {
+        if (name != null)
+        {
+            name = name.Replace('\\', '/');
+            if (name.StartsWith(".", StringComparison.Ordinal) || name.Contains("/.")) return;
+            string ext = Path.GetExtension(name);
+            bool note = NoteLibrary.Notes.Contains(ext);
+            // Ignore unrelated writes. Asset changes refresh only dependent pages.
+            if (Resources.IsAsset(ext)) tree = false;
+            else if (!note && (!tree || name.EndsWith("~", StringComparison.Ordinal) ||
+                     ext.Equals(".tmp", StringComparison.OrdinalIgnoreCase))) return;
+        }
         lock (pending)
         {
             if (disposed) return;
             if (name == null || pending.Count >= 1024) overflow = true;
-            else if (!overflow) pending.Add(name.Replace('\\', '/'));
+            else if (!overflow) pending.Add(name);
             refresh |= tree;
-            timer.Change(280, Timeout.Infinite);
+            // A continuous stream of edits must not postpone refresh indefinitely.
+            if (!burst.IsRunning) burst.Restart();
+            timer.Change((int)Math.Max(0, Math.Min(280, 1200 - burst.ElapsedMilliseconds)), Timeout.Infinite);
         }
     }
 
@@ -60,6 +75,7 @@ internal sealed class FolderMonitor : IDisposable
             tree = refresh;
             refresh = overflow = false;
             pending.Clear();
+            burst.Reset();
         }
         publish(paths, tree, full);
     }

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -55,6 +56,44 @@ internal static class ReaderTests
         return (bool)result;
     }
 
+    private static async Task Key(string key, string code, int modifiers = 0)
+    {
+        foreach (var type in new[] { "keyDown", "keyUp" })
+            await Web.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent",
+                JsonConvert.SerializeObject(new { type, key, code, modifiers }));
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetLastActivePopup(IntPtr window);
+    [DllImport("user32.dll")]
+    private static extern bool PostMessage(IntPtr target, uint msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+
+    private static void CheckPicker(ReaderWindow owner)
+    {
+        bool opened = false;
+        using var timer = new Timer { Interval = 200 };
+        timer.Tick += (_, _) =>
+        {
+            var popup = GetLastActivePopup(owner.Handle);
+            if (popup == IntPtr.Zero || popup == owner.Handle) return;
+            GetWindowThreadProcessId(popup, out uint pid);
+            if (pid != Process.GetCurrentProcess().Id) return;
+            opened = PostMessage(popup, 0x0010, IntPtr.Zero, IntPtr.Zero); // WM_CLOSE
+        };
+        owner.Activate();
+        timer.Start();
+        using var timeout = new System.Threading.Timer(_ =>
+        {
+            Console.WriteLine("FAIL native picker timed out");
+            Environment.Exit(3);
+        }, null, 25000, System.Threading.Timeout.Infinite);
+        var selected = Desktop.Choose(owner);
+        timer.Stop();
+        Check(opened && selected == null, "open and cancel the native directory picker");
+    }
+
     private static async Task RunUI(string temp)
     {
         var root = Directory.CreateDirectory(Path.Combine(temp, "测试笔记")).FullName;
@@ -96,11 +135,27 @@ internal static class ReaderTests
         await Until("document.images[1].naturalWidth===62", "file URL");
         await Until("document.images[2].naturalWidth===62", "Windows drive path with underscores and spaces");
         await Until("document.querySelector('#files kbd')?.innerText==='Ctrl+K' && document.querySelector('.pin-title')", "Windows controls");
+        await Key("k", "KeyK", 2);
+        await Until("document.activeElement?.id==='query'", "Ctrl+K focuses the file search");
+        await Key("b", "KeyB", 2);
+        await Until("document.querySelector('#files')?.classList.contains('hide')", "Ctrl+B hides sidebar");
+        await Key("b", "KeyB", 2);
+        await Until("!document.querySelector('#files')?.classList.contains('hide')", "Ctrl+B restores sidebar");
+        await JS("window.oldWidth=document.querySelector('#files').offsetWidth;document.querySelector('.sidebar-grip').focus()");
+        await Key("ArrowRight", "ArrowRight");
+        await Until("document.querySelector('#files').offsetWidth>=window.oldWidth+9", "keyboard sidebar resize");
+        await Key("Enter", "Enter");
+        await Until("document.querySelector('#files').offsetWidth===window.oldWidth", "restore automatic width");
         await JS("document.querySelector('.pin-title').click()");
         await Until("document.querySelector('main').dataset.fixed==='false'", "toggle title pin");
         await JS("document.querySelector('.pin-title').click()");
         await JS("window.leftBefore=document.querySelector('article').getBoundingClientRect().left;document.querySelector('.aa').click()");
         await Until("document.querySelector('.style-panel')?.innerText.includes('雅黑')", "Windows typography choices");
+        await JS("document.querySelector('.swatches .dark').click()");
+        await Until("document.querySelector('.app.dark')", "dark theme");
+        await Task.Delay(200);
+        Check(window.BackColor == Color.FromArgb(28, 29, 35), "system window follows dark theme");
+        await JS("document.querySelector('.swatches .light').click()");
         await JS("document.querySelector('.outline-btn').click()");
         await Until("document.querySelector('.outline-list') && document.querySelector('article').getBoundingClientRect().left===window.leftBefore", "outline and style keep horizontal position");
         await JS("document.querySelector('.outline-btn').click()");
@@ -133,6 +188,7 @@ internal static class ReaderTests
         await Until("document.querySelector('article h1')?.innerText==='开始'", "history restored");
         Check(File.ReadAllText(main) == note + "版本5", "no note writes by the reader");
         Check(Preferences.Load(profile).Layout.Value<bool>("fixedTitle"), "layout saved");
+        CheckPicker(reader);
         reader.Close();
     }
 
@@ -177,7 +233,7 @@ internal static class ReaderTests
     public static int Main(string[] args)
     {
         Console.OutputEncoding = Encoding.UTF8;
-        Console.WriteLine("Reader CPU " + Environment.GetEnvironmentVariable("PROCESSOR_ARCHITECTURE"));
+        Console.WriteLine("Environment architecture " + Environment.GetEnvironmentVariable("PROCESSOR_ARCHITECTURE"));
         string temp = args[0];
         output = args[1];
         Application.EnableVisualStyles();

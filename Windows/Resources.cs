@@ -34,6 +34,9 @@ internal sealed class Resources
         [".webm"] = "video/webm", [".mov"] = "video/quicktime"
     };
 
+    internal static bool IsAsset(string extension) =>
+        Mime.ContainsKey(extension) && !NoteLibrary.Notes.Contains(extension);
+
     public Resources(CoreWebView2 browser, Func<NoteLibrary> current, Action<string, string> send)
     {
         this.browser = browser;

@@ -43,6 +43,32 @@ internal sealed class ReaderWindow : Form
         Controls.Add(View);
     }
 
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        // Keep the resize handles and caption reachable on a small or scaled display.
+        Rectangle work = Screen.FromControl(this).WorkingArea;
+        if (Width > work.Width || Height > work.Height)
+        {
+            Size = new Size(Math.Min(Width, work.Width), Math.Min(Height, work.Height));
+            CenterToScreen();
+        }
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
+
+    private void ApplyAppearance(string? theme)
+    {
+        if (SystemInformation.HighContrast) return;
+        const int immersiveDarkMode = 20;
+        int dark = theme == "dark" ? 1 : 0;
+        // Older builds simply leave the original caption in place.
+        _ = DwmSetWindowAttribute(Handle, immersiveDarkMode, ref dark, sizeof(int));
+        BackColor = dark != 0 ? Color.FromArgb(28, 29, 35)
+            : theme == "cream" ? Color.FromArgb(252, 248, 239) : Color.White;
+    }
+
     internal async Task StartAsync()
     {
         var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(data, "WebView2"));
@@ -218,6 +244,7 @@ internal sealed class ReaderWindow : Form
         if (message["id"] is JToken id && (string?)id != folder.Id) throw new IOException("笔记库已切换。");
         switch ((string?)message["action"])
         {
+            case "appearance": ApplyAppearance((string?)message["theme"]); return true;
             case "scan": return await Scan(folder);
             case "read": return await Task.Run(() => folder.Read(path));
             case "choose":

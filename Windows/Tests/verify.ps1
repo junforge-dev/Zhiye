@@ -27,6 +27,15 @@ if (!$edge) {
   Write-Host "WebView2 $($edge.VersionInfo.ProductVersion)"
 }
 
+# The runner process environment can report AMD64 even for an ARM64 child.
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class ReaderMachine {
+    [DllImport("kernel32.dll", SetLastError=true)]
+    public static extern bool IsWow64Process2(IntPtr process, out ushort machine, out ushort host);
+}
+'@
 $prefs = Join-Path $env:LOCALAPPDATA 'Zhiye/preferences.json'
 function Test-ZhiyePackage([string] $folder) {
   foreach ($file in @('Zhiye.exe', 'Zhiye.exe.config','examples\读书笔记\阅读的节奏.md',
@@ -59,6 +68,14 @@ function Test-ZhiyePackage([string] $folder) {
     if ($note -ne '读书笔记/阅读的节奏.md') { throw 'Initial note preference was not written before exit' }
     Start-Sleep -Milliseconds 800
     if ($app.HasExited -or !$app.Responding) { throw 'Reader stopped responding' }
+    $cpu = [UInt16]0
+    $hostCpu = [UInt16]0
+    if (![ReaderMachine]::IsWow64Process2($app.Handle, [ref]$cpu, [ref]$hostCpu)) { throw 'Cannot read process architecture' }
+    Write-Host ("ProcessMachine 0x{0:X4}, NativeMachine 0x{1:X4}" -f $cpu,$hostCpu)
+    $app.Refresh()
+    foreach ($module in $app.Modules) {
+      if ($module.ModuleName -eq 'WebView2Loader.dll') { Write-Host "WebView2 loader $($module.FileName)" }
+    }
     Write-Host "PASS launched packaged reader and WebView2 from $folder"
   } finally {
     if (!$app.HasExited) {

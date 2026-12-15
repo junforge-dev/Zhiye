@@ -476,6 +476,9 @@ function Paper() {
     }
   })
   const theme = style.theme === 'system' ? (night ? 'dark' : 'light') : style.theme
+  useEffect(() => {
+    if (windows) void native('appearance', { theme }).catch(() => {})
+  }, [theme])
   const variables = {
     '--leading': style.height,
     '--bar': chrome.height + 'px',
