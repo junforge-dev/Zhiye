@@ -86,7 +86,7 @@ h1 {
 }
 .ledger h1 { font-family:var(--ui); font-weight:720; letter-spacing:.016em; color:var(--ink); font-size:clamp(48px,min(5.12vw,8.9svh),88px) }
 .summary {
-  width:min(100%,14.7em);
+  width:min(100%,15.6em);
   margin-top:clamp(20px,3.4svh,40px);
   font-size:clamp(18px,1.68vw,28px);
   color:var(--body);
@@ -154,9 +154,9 @@ h1 {
 .leaves i:nth-child(2) { transform:translate(2.3%,3.2%) rotate(9deg) skewX(-11deg) }
 .leaves i:nth-child(3) { transform:translate(5%,6.3%) rotate(10deg) skewX(-14deg) }
 .leaves i:nth-child(4) { transform:translate(8%,9.5%) rotate(11deg) skewX(-17deg) }
-.tabs { margin-top:clamp(27px,4.65svh,58px); justify-content:center; gap:clamp(8px,1.32vw,22px); font-size:clamp(16px,1.38vw,23px) }
+.tabs { margin-top:clamp(27px,4.65svh,58px); justify-content:center; gap:clamp(6px,1.12vw,20px); font-size:clamp(16px,1.38vw,23px) }
 .tab {
-  position:relative; min-height:48px; padding:.6em 1.3em .8em; justify-content:center; gap:.55em;
+  position:relative; min-height:48px; padding:.6em 1.06em .8em; justify-content:center; gap:.55em;
   color:var(--body); white-space:nowrap; font-weight:500; border-radius:8px;
 }
 .tab .type { font-size:1.13em; line-height:1; letter-spacing:-.044em; font-weight:500 }
@@ -232,7 +232,7 @@ kbd { font:500 .95em var(--ui); border:1px solid var(--rule); border-radius:4px;
   .help { font-size:15px }
   .summary { font-size:18px }
   .version { font-size:13px }
-  .tab { padding-inline:.94em; gap:.38em }
+  .tab { padding-inline:.72em; gap:.38em }
 }
 @media (max-width:980px) {
   :root { --pad:clamp(20px,5vw,48px) }
@@ -275,9 +275,10 @@ kbd { font:500 .95em var(--ui); border:1px solid var(--rule); border-radius:4px;
   .primary,.ledger .primary { min-height:48px; font-size:16px; padding-inline:1.13em }
   .version { font-size:13px }
   .help { font-size:15px }
-  .tabs { gap:6px; justify-content:space-evenly; margin-top:16px; font-size:15px }
-  .tab { padding:10px .53em; gap:.34em }
-  .tab .icon { font-size:1.02em }
+  .tabs { gap:3px; justify-content:space-evenly; margin-top:16px; font-size:15px }
+  .tab { flex-direction:column; flex:1; gap:6px; font-size:14px; padding:7px .25em 10px }
+  .tab .icon { font-size:1.32em }
+  .tab .type { font-size:1.32em }
   .ledger .tab { flex-direction:column; gap:6px; font-size:14px; padding:7px .7em 10px }
   .ledger .tab .icon { font-size:1.32em }
   .zoom { display:none }
@@ -301,7 +302,7 @@ kbd { font:500 .95em var(--ui); border:1px solid var(--rule); border-radius:4px;
   nav { gap:9px; font-size:13px }
   .bar .wrap { height:57px }
   h1,.ledger h1 { font-size:41px }
-  .tab { padding-inline:.3em; gap:.2em; font-size:14px }
+  .tab { padding-inline:.24em }
   .summary,.ledger .summary { font-size:15px }
   .actions { gap:14px }
   .primary,.ledger .primary { font-size:15px; min-height:46px; padding-inline:14px }
