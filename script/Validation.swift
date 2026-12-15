@@ -375,6 +375,9 @@
       try await js(
         "JSON.stringify([document.querySelector('article img')?.outerHTML,document.querySelector('article img')?.naturalWidth,document.querySelectorAll('.katex').length,document.querySelectorAll('.katex-error').length,document.querySelectorAll('article mark').length])"
       )
+      try await checkJS(
+        "document.querySelectorAll('article .katex').length===3 && !!document.querySelector('article .katex-display') && !document.querySelector('.katex-error') && document.querySelectorAll('article mark').length===2",
+        "inline math, display formula and highlights")
       try await clickFile("网页收藏.html")
       try await capture("wk-html")
       let typesetting = NSApp.mainMenu?.item(withTitle: "显示")?.submenu?.item(withTitle: "阅读排版")

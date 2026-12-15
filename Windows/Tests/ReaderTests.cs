@@ -226,6 +226,12 @@ internal static class ReaderTests
         window.Send("back");
         await Until("document.querySelector('article h1')?.innerText==='阅读的节奏'", "return to example");
         await Web.CallDevToolsProtocolMethodAsync("Emulation.clearDeviceMetricsOverride", "{}");
+        await JS("document.querySelector('[title=\"技术手记/Markdown 语法.md\"]').click()");
+        await Until("document.querySelectorAll('article .katex').length===3 && document.querySelector('article .katex-display') && !document.querySelector('.katex-error') && document.querySelectorAll('article mark').length===2", "inline math, block formula and highlights");
+        await JS("document.querySelector('.katex-block').scrollIntoView({block:'center'})");
+        await Shot("windows-math");
+        window.Send("back");
+        await Until("document.querySelector('article h1')?.innerText==='阅读的节奏'", "return from math sample");
         view.Size = new Size(900, 660);
         await Shot("windows-small");
         example.Hide();
