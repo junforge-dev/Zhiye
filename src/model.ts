@@ -1,0 +1,171 @@
+export type ReadingStyle = {
+  font: 'sans' | 'serif' | 'kai'
+  size: number
+  height: number
+  spacing: number
+  measure: 'narrow' | 'normal' | 'wide'
+  theme: 'light' | 'cream' | 'dark' | 'system'
+}
+
+export const initialStyle: ReadingStyle = {
+  font: 'sans',
+  size: 0,
+  height: 1.67,
+  spacing: 0.035,
+  measure: 'normal',
+  theme: 'light',
+}
+export const defaults = ['asset', 'assets', '*.assets', '*.asset', 'node_modules']
+export interface Layout {
+  sidebarWidth: number
+  fixedTitle: boolean
+  dockOutline: boolean
+}
+export const initialLayout: Layout = { sidebarWidth: 0, fixedTitle: true, dockOutline: false }
+export type WindowChrome = { leading: number; height: number }
+export interface Library {
+  id: string
+  name: string
+  root: string
+  demo: boolean
+  files: string[]
+  filters: string[]
+  layout?: Partial<Layout>
+  style: Partial<ReadingStyle>
+  last: string
+  error: string
+}
+export interface Heading {
+  level: number
+  title: string
+  id: string
+}
+export interface RenderResult {
+  chunks: string[]
+  headings: Heading[]
+}
+export interface Page {
+  path: string
+  anchor?: string
+  position?: number
+  place?: { index: number; top: number; prefix: string }
+}
+export type Menu = 'find' | 'style' | 'outline' | 'filters' | 'trust' | 'context' | 'none'
+export function isHTML(path: string) {
+  return /\.html?$/i.test(path)
+}
+export const baseName = (path: string) => path.split('/').at(-1) || ''
+export function resource(id: string, path: string) {
+  return 'paperres://' + id + '/' + path.split('/').map(encodeURIComponent).join('/')
+}
+export function normalized(path: string) {
+  return path.normalize('NFC').toLowerCase()
+}
+export function decode(text: string) {
+  try {
+    return decodeURIComponent(text)
+  } catch {
+    return text
+  }
+}
+export function localLink(id: string, path: string, link: string, root = '') {
+  const url = new URL(link, resource(id, path))
+  if (url.protocol !== 'paperres:' || url.host !== id) throw new Error('仅支持笔记文件夹内的相对路径')
+  const absolute = decode(url.pathname).normalize('NFC')
+  const base = root.normalize('NFC').replace(/\/$/, '') + '/'
+  const relative = absolute.startsWith(base) ? absolute.slice(base.length) : absolute.slice(1)
+  return { path: relative, anchor: decode(url.hash.slice(1)) }
+}
+
+declare global {
+  interface Window {
+    webkit?: {
+      messageHandlers: { paper: { postMessage: (message: Record<string, unknown>) => Promise<unknown> } }
+    }
+    paperChrome?: WindowChrome
+    paperEvent?: (action: string, value?: string) => void
+  }
+}
+export async function native<T = boolean>(
+  action: string,
+  params: Record<string, unknown> = {},
+): Promise<T> {
+  const bridge = window.webkit?.messageHandlers?.paper
+  if (!bridge) throw new Error('请通过“纸页.app”打开阅读器。')
+  return (await bridge.postMessage({ action, ...params })) as T
+}
+
+export function ancestors(path: string) {
+  const out: string[] = []
+  let start = path.indexOf('/')
+  while (start >= 0) {
+    out.push(path.slice(0, start))
+    start = path.indexOf('/', start + 1)
+  }
+  return out
+}
+export interface FileEntry {
+  path: string
+  name: string
+  key: string
+  depth: number
+  children?: FileEntry[]
+}
+const natural = new Intl.Collator('zh-Hans-CN', { numeric: true, sensitivity: 'base' })
+const samples = [
+  '读书笔记',
+  '阅读的节奏.md',
+  '如何做摘录.md',
+  '重读与回忆.md',
+  '技术手记',
+  'Markdown 语法.md',
+  '网页收藏.html',
+  '旅行日记',
+  '随笔',
+]
+export function indexNotes(lib: Library) {
+  const folders = new Map<string, FileEntry>()
+  const roots: FileEntry[] = []
+  const searchable: FileEntry[] = []
+  const names = new Map<string, string>()
+  for (const path of lib.files) {
+    const parts = path.split('/')
+    let siblings = roots,
+      parent = ''
+    for (let i = 0; i < parts.length - 1; i++) {
+      const name = parts[i]
+      const dir = parent ? parent + '/' + name : name
+      let node = folders.get(dir)
+      if (!node) {
+        node = { path: dir, name, key: normalized(dir), depth: i, children: [] }
+        folders.set(dir, node)
+        siblings.push(node)
+      }
+      siblings = node.children!
+      parent = dir
+    }
+    const key = normalized(path)
+    const leaf = { path, key, depth: parts.length - 1, name: parts.at(-1)! }
+    siblings.push(leaf)
+    names.set(key, path)
+  }
+  function order(a: FileEntry, b: FileEntry) {
+    if (!!a.children !== !!b.children) return a.children ? -1 : 1
+    if (lib.demo) {
+      const left = samples.indexOf(a.name),
+        right = samples.indexOf(b.name)
+      if (left !== right) return (left < 0 ? 999 : left) - (right < 0 ? 999 : right)
+    }
+    return natural.compare(a.name, b.name)
+  }
+  function sort(rows: FileEntry[]) {
+    rows.sort(order)
+    for (const item of rows) {
+      if (item.children) sort(item.children)
+      else searchable.push(item)
+    }
+  }
+  sort(roots)
+  return { roots, searchable, names, folders }
+}
+export type Index = ReturnType<typeof indexNotes>

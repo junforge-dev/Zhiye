@@ -1,0 +1,228 @@
+import CoreServices
+import Foundation
+
+let noteTypes: Set<String> = ["md", "markdown", "mdown", "mkd", "html", "htm"]
+let documentTypes: Set<String> = ["html", "htm"]
+let defaultFilters = ["asset", "assets", "*.assets", "*.asset", "node_modules"]
+let fm = FileManager.default
+
+enum ReaderError: LocalizedError {
+  case message(String)
+  var errorDescription: String? {
+    if case .message(let text) = self { return text }
+    return nil
+  }
+}
+
+struct Library {
+  let root: URL
+  var filters: [String]
+  let id: String
+
+  init(_ url: URL, filters: [String]) {
+    root = url.standardizedFileURL.resolvingSymlinksInPath()
+    self.filters = filters
+    id = UUID().uuidString.lowercased()
+  }
+
+  // Filtering only affects discovery. Image links under e.g. *.assets still resolve.
+  func list() throws -> [String] {
+    let keys: Set<URLResourceKey> = [
+      .isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey, .isPackageKey,
+    ]
+    let patterns = filters.map { filter in
+      let regex = filter.components(separatedBy: "*").map {
+        NSRegularExpression.escapedPattern(for: $0)
+      }.joined(separator: ".*")
+      return try? NSRegularExpression(pattern: "^" + regex + "$", options: [.caseInsensitive])
+    }.compactMap { $0 }
+    var paths: [String] = []
+    func scan(_ dir: URL, _ prefix: String) throws {
+      let items = try fm.contentsOfDirectory(
+        at: dir, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles])
+      for item in items {
+        guard let meta = try? item.resourceValues(forKeys: keys), meta.isSymbolicLink != true else {
+          continue
+        }
+        let name = item.lastPathComponent
+        if meta.isDirectory == true && meta.isPackage != true {
+          if patterns.contains(where: {
+            $0.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)) != nil
+          }) {
+            continue
+          }
+          try? scan(item, prefix + name + "/")
+        } else if meta.isRegularFile == true && noteTypes.contains(item.pathExtension.lowercased())
+        {
+          paths.append(prefix + name)
+        }
+      }
+    }
+    try scan(root, "")
+    return paths
+  }
+
+  func resolve(_ path: String, notesOnly: Bool = true) throws -> URL {
+    let parts = path.components(separatedBy: "/")
+    guard !path.contains("\0"), !parts.contains(where: { $0.isEmpty || $0.hasPrefix(".") }) else {
+      throw ReaderError.message("文件路径不在笔记目录内")
+    }
+    let url = root.appendingPathComponent(path).standardizedFileURL
+    let actual = url.resolvingSymlinksInPath()
+    guard actual.path == url.path, actual.pathComponents.starts(with: root.pathComponents),
+      !notesOnly || noteTypes.contains(url.pathExtension.lowercased()),
+      (try? actual.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true
+    else {
+      throw ReaderError.message("找不到文件，或文件不在所选目录内")
+    }
+    return actual
+  }
+
+  func read(_ path: String) throws -> String {
+    let url = try resolve(path)
+    let cap = documentTypes.contains(url.pathExtension.lowercased()) ? 64 : 16
+    guard (try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) <= cap * 1024 * 1024
+    else {
+      throw ReaderError.message("这篇笔记超过 \(cap) MB，请用外部应用打开")
+    }
+    let data = try Data(contentsOf: url)
+    if let text = String(data: data, encoding: .utf8) { return text }
+    if data.starts(with: [0xff, 0xfe]) || data.starts(with: [0xfe, 0xff]),
+      let text = String(data: data, encoding: .utf16)
+    {
+      return text
+    }
+    let gb = String.Encoding(
+      rawValue: CFStringConvertEncodingToNSStringEncoding(
+        CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue)))
+    if let text = String(data: data, encoding: gb) { return text }
+    throw ReaderError.message("无法识别文字编码，请尝试用 UTF-8 保存")
+  }
+}
+
+// Start and dispose streams on their own serial queue. A slow volume or a file
+// access prompt must not hold up window creation, navigation or the initial scan.
+final class FolderMonitor {
+  private let queue = DispatchQueue(label: "local.zhiye.folder-events", qos: .utility)
+  private var watcher: FolderWatcher?
+
+  func watch(_ url: URL, changed: @escaping ([String], Bool) -> Void) {
+    queue.async { [self] in
+      watcher = FolderWatcher(url: url, queue: queue) { paths, refresh in
+        DispatchQueue.main.async { changed(paths, refresh) }
+      }
+    }
+  }
+}
+
+private final class FolderWatcher {
+  private let queue: DispatchQueue
+  private var rootEvents: DispatchSourceFileSystemObject?
+  private var stream: FSEventStreamRef?
+  private var pending: DispatchWorkItem?
+  private var paths = Set<String>()
+  private var needIndex = false
+  private let prefix: String
+  private var firstEvent: Date?
+  let changed: ([String], Bool) -> Void
+  init(url: URL, queue: DispatchQueue, changed: @escaping ([String], Bool) -> Void) {
+    self.queue = queue
+    self.changed = changed
+    prefix = url.path.hasSuffix("/") ? url.path : url.path + "/"
+    var ctx = FSEventStreamContext(
+      version: 0, info: Unmanaged.passUnretained(self).toOpaque(), retain: nil, release: nil,
+      copyDescription: nil)
+    let callback: FSEventStreamCallback = { _, info, count, eventPaths, flags, _ in
+      guard let info else { return }
+      let watcher = Unmanaged<FolderWatcher>.fromOpaque(info).takeUnretainedValue()
+      let names = eventPaths.assumingMemoryBound(to: UnsafePointer<CChar>.self)
+      for i in 0..<count {
+        watcher.collect(String(cString: names[i]), Int(flags[i]))
+      }
+      watcher.debounce()
+    }
+    if let s = FSEventStreamCreate(
+      nil, callback, &ctx, [url.path] as CFArray,
+      FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.18,
+      FSEventStreamCreateFlags(
+        kFSEventStreamCreateFlagFileEvents))
+    {
+      FSEventStreamSetDispatchQueue(s, queue)
+      if FSEventStreamStart(s) {
+        stream = s
+      } else {
+        FSEventStreamInvalidate(s)
+        FSEventStreamRelease(s)
+      }
+    }
+    // Watch the selected directory itself instead of opening every ancestor.
+    let fd = open(url.path, O_EVTONLY | O_CLOEXEC)
+    if fd >= 0 {
+      let source = DispatchSource.makeFileSystemObjectSource(
+        fileDescriptor: fd, eventMask: [.rename, .delete, .revoke], queue: queue)
+      source.setEventHandler { [weak self] in
+        self?.needIndex = true
+        self?.debounce()
+      }
+      source.setCancelHandler { close(fd) }
+      rootEvents = source
+      source.resume()
+    }
+  }
+  private func collect(_ fullName: String, _ flags: Int) {
+    let unreliable = kFSEventStreamEventFlagMustScanSubDirs | kFSEventStreamEventFlagRootChanged
+    guard flags & unreliable == 0, fullName.hasPrefix(prefix) else {
+      needIndex = true
+      return
+    }
+    let path = String(fullName.dropFirst(prefix.count))
+    guard !path.hasPrefix("."), !path.contains("/.") else { return }
+    if flags & kFSEventStreamEventFlagItemIsDir != 0 {
+      if flags
+        & (kFSEventStreamEventFlagItemCreated | kFSEventStreamEventFlagItemRenamed
+          | kFSEventStreamEventFlagItemRemoved) != 0
+      {
+        needIndex = true
+      }
+      return
+    }
+    let ext = (path as NSString).pathExtension.lowercased()
+    guard
+      noteTypes.contains(ext)
+        || ["png", "jpeg", "jpg", "gif", "webp", "bmp", "svg", "avif", "js", "mjs", "css"].contains(
+          ext)
+    else { return }
+    if paths.count < 1024 { paths.insert(path) } else { needIndex = true }
+    // A modified note is read directly. Avoid re-indexing a large vault on every save.
+    if noteTypes.contains(ext)
+      && flags & (kFSEventStreamEventFlagItemRemoved | kFSEventStreamEventFlagItemRenamed) != 0
+    {
+      needIndex = true
+    }
+  }
+  private func debounce() {
+    guard !paths.isEmpty || needIndex else { return }
+    let now = Date()
+    if firstEvent == nil { firstEvent = now }
+    pending?.cancel()
+    let next = DispatchWorkItem { [weak self] in
+      guard let self else { return }
+      self.changed(Array(self.paths), self.needIndex)
+      self.paths.removeAll(keepingCapacity: true)
+      self.needIndex = false
+      self.firstEvent = nil
+    }
+    pending = next
+    let delay = max(0, min(0.32, 1.8 - now.timeIntervalSince(firstEvent!)))
+    queue.asyncAfter(deadline: .now() + delay, execute: next)
+  }
+  deinit {
+    rootEvents?.cancel()
+    pending?.cancel()
+    if let s = stream {
+      FSEventStreamStop(s)
+      FSEventStreamInvalidate(s)
+      FSEventStreamRelease(s)
+    }
+  }
+}
