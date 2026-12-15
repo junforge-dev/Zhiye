@@ -87,8 +87,13 @@ $run = Start-Process $setup -ArgumentList $argsInstall -PassThru -Wait
 if ($run.ExitCode) { throw "Install failed $($run.ExitCode)" }
 Test-ZhiyePackage $installation
 $before = (Get-FileHash $prefs).Hash
+$example = Join-Path $env:LOCALAPPDATA 'Zhiye/示例笔记/读书笔记/阅读的节奏.md'
+if (!(Test-Path $example)) { throw 'User copy of example missing' }
+Add-Content -LiteralPath $example -Value 'Edited sample' -Encoding utf8
+$edited = (Get-FileHash $example).Hash
 $uninstaller = Get-ChildItem "$installation/unins*.exe" | Select-Object -First 1
 $run = Start-Process $uninstaller.FullName -ArgumentList '/VERYSILENT /NORESTART /SUPPRESSMSGBOXES' -PassThru -Wait
 if ($run.ExitCode -or (Test-Path "$installation/Zhiye.exe")) { throw 'Uninstall failed' }
 if (!(Test-Path $prefs) -or $before -ne (Get-FileHash $prefs).Hash) { throw 'Preferences changed after uninstall' }
-Write-Host 'PASS installer, normal exit, uninstaller, retained preferences'
+if ((Get-FileHash $example).Hash -ne $edited) { throw 'Edited example changed after uninstall' }
+Write-Host 'PASS installer, normal exit, uninstaller, retained preferences and edited example'

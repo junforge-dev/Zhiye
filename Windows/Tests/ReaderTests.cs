@@ -71,7 +71,7 @@ internal static class ReaderTests
             """);
 
         new Preferences { Folder = root, Last = "开始.md" }.Save(profile);
-        using var reader = new ReaderWindow(profile);
+        var reader = new ReaderWindow(profile);
         window = reader;
         window.Show();
         await window.StartAsync();
@@ -84,7 +84,10 @@ internal static class ReaderTests
         };
         await Until("document.querySelector('article h1')?.innerText==='开始'", "real WebView2, Markdown and last note");
         await Until("document.querySelectorAll('.tree-row').length===2", "filtered file tree");
-        await Until("document.querySelector('article strong') && document.querySelectorAll('article img').length===3 && [...document.querySelectorAll('article img')].every(x=>x.naturalWidth===62)", "relative, file URL and Windows image paths");
+        await Until("document.querySelector('article strong') && document.querySelectorAll('article img').length===3", "emphasis and three local images");
+        await Until("document.images[0].naturalWidth===62", "relative image path");
+        await Until("document.images[1].naturalWidth===62", "file URL");
+        await Until("document.images[2].naturalWidth===62", "Windows drive path with underscores and spaces");
         await Until("document.querySelector('#files kbd')?.innerText==='Ctrl+K' && document.querySelector('.pin-title')", "Windows controls");
         await JS("document.querySelector('.pin-title').click()");
         await Until("document.querySelector('main').dataset.fixed==='false'", "toggle title pin");
@@ -142,8 +145,17 @@ internal static class ReaderTests
         await Shot("windows-style");
         await JS("document.querySelector('.outline-btn').click()");
         await Until("document.querySelector('.outline-list')", "display outline");
+        await JS("document.querySelector('.dock-outline').click()");
+        await Until("document.querySelector('[data-pinned=true]')", "pinned outline in reading area");
         await Shot("windows-outline");
+        await JS("document.querySelector('.dock-outline').click()");
         await JS("document.querySelector('.outline-btn').click()");
+        await JS("document.querySelector('[aria-label=\\\"网页收藏.html\\\"]').click()");
+        await Until("document.querySelector('iframe')", "HTML example selected");
+        await Task.Delay(800);
+        await Shot("windows-html");
+        window.Send("back");
+        await Until("document.querySelector('article h1')?.innerText==='阅读的节奏'", "return to example");
         view.Size = new Size(900, 660);
         await Shot("windows-small");
         example.Hide();

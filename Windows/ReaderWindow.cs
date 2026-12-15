@@ -30,7 +30,7 @@ internal sealed class ReaderWindow : Form
         Directory.CreateDirectory(data);
         settings = Preferences.Load(data);
         library = settings.Folder.Length == 0
-            ? new NoteLibrary(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "examples"), true)
+            ? new NoteLibrary(Preferences.Examples(data), true)
             : new NoteLibrary(settings.Folder);
         Text = "纸页";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);

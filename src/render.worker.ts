@@ -48,6 +48,14 @@ md.helpers = { ...md.helpers }
 const parseDest = md.helpers.parseLinkDestination
 md.helpers.parseLinkDestination = (input, start, max) => {
   const result = parseDest(input, start, max)
+  // CommonMark treats a backslash before "_" and other punctuation as
+  // an escape. Recover the original drive path before normalizing separators.
+  if (result.ok) {
+    const raw = input[start] === '<'
+      ? input.slice(start + 1, result.pos - 1)
+      : input.slice(start, result.pos)
+    if (/^(?:[a-z]:|\.{1,2})\\/i.test(raw)) result.str = raw.replace(/\\/g, '/')
+  }
   if (input[start] === '<' || !result.ok || input[result.pos] !== ' ' || input[start - 1] !== '(')
     return result
   const match = input
