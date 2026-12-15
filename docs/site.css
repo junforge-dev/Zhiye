@@ -313,3 +313,26 @@ kbd { font:500 .95em var(--ui); border:1px solid var(--rule); border-radius:4px;
 @media (prefers-reduced-motion:reduce) {
   *,*::before,*::after { transition:none!important; animation:none!important; scroll-behavior:auto!important }
 }
+
+.inline-link { color:var(--accent); text-decoration:underline; text-underline-offset:.2em }
+.platform .icon,.platform .kind { flex-shrink:0 }
+.platform small { line-height:1.5 }
+@media (max-width:470px) {
+  .platform { padding:14px 12px; gap:10px }
+  .platform small { font-size:12px }
+  .platform strong { font-size:15px }
+  .platform .icon:first-child { display:none }
+}
+@media (max-width:365px) {
+  .platform { padding-inline:10px; gap:6px }
+  .platform .icon:last-child { display:none }
+}
+
+.systems { position:absolute; left:0; display:flex; border-radius:24px; padding:3px; background:#ffffff1c }
+.systems button { width:auto; height:36px; padding-inline:15px; border-radius:20px; font-size:14px; font-weight:550; background:transparent }
+.systems button[aria-pressed=true] { background:white; color:var(--ink) }
+@media (max-width:660px) {
+  .controls { padding-bottom:52px }
+  .systems { left:50%; transform:translateX(-50%); bottom:0 }
+  #viewer { width:min(94vw,calc((100dvh - 144px) * 1.5)) }
+}

@@ -1,9 +1,10 @@
 <p align="center"><img src="docs/images/icon.png" width="94" alt="纸页应用图标"></p>
 <h1 align="center">纸页 · Zhiye</h1>
-<p align="center">在 Mac 上安静地读本地 Markdown 笔记和 HTML 网页。沿用原来的文件夹，保留你喜欢的编辑器。</p>
+<p align="center">在 Windows 和 Mac 上阅读本地 Markdown 笔记和 HTML 网页。沿用原来的文件夹，保留你喜欢的编辑器。</p>
 <p align="center">
   <a href="https://junforge-dev.github.io/Zhiye/"><strong>项目主页</strong></a> ·
-  <a href="https://github.com/junforge-dev/Zhiye/releases/download/v1.3.0/Zhiye-1.3.0-macOS-arm64.dmg"><strong>下载 Mac 版</strong></a> ·
+  <a href="https://github.com/junforge-dev/Zhiye/releases/download/v1.4.0/Zhiye-1.4.0-Windows-Setup.exe"><strong>下载 Windows 版</strong></a> ·
+  <a href="https://github.com/junforge-dev/Zhiye/releases/download/v1.4.0/Zhiye-1.4.0-macOS-arm64.dmg"><strong>下载 Mac 版</strong></a> ·
   <a href="https://github.com/junforge-dev/Zhiye/releases">版本记录</a> ·
   <a href="https://github.com/junforge-dev/Zhiye/issues">反馈问题</a>
 </p>
@@ -12,26 +13,43 @@
 
 ## 下载与安装
 
-**[纸页 1.3.0 · 下载 DMG](https://github.com/junforge-dev/Zhiye/releases/download/v1.3.0/Zhiye-1.3.0-macOS-arm64.dmg)**　适用于 Apple 芯片的 Mac，系统需 macOS 14 或更高版本。
+| 纸页 1.4.0 | 系统要求 | 安装方法 |
+| --- | --- | --- |
+| **[Windows 安装版 · EXE](https://github.com/junforge-dev/Zhiye/releases/download/v1.4.0/Zhiye-1.4.0-Windows-Setup.exe)** | Windows 10 22H2 / 11 | 双击安装到当前用户，从开始菜单打开「纸页」 |
+| **[Windows 免安装版 · ZIP](https://github.com/junforge-dev/Zhiye/releases/download/v1.4.0/Zhiye-1.4.0-Windows-Portable.zip)** | Windows 10 22H2 / 11 | 完整解压后打开 `Zhiye.exe`，保留一起解压的文件和目录 |
+| **[Mac 版 · DMG](https://github.com/junforge-dev/Zhiye/releases/download/v1.4.0/Zhiye-1.4.0-macOS-arm64.dmg)** | Apple 芯片，macOS 14 及以上 | 打开磁盘映像，将「纸页」拖进「应用程序」 |
 
-1. 打开磁盘映像，将「纸页」拖进「应用程序」。
-2. 打开纸页，先阅读内置示例，或按 **⌘ O** 选择存放笔记的文件夹。
-3. 在左栏展开目录，按 **⌘ K** 按文件名或路径查找笔记。
+首次启动会打开示例笔记。按 **Ctrl+O** 或 **⌘ O** 选择你的笔记文件夹，按 **Ctrl+K** 或 **⌘ K** 搜索文件名和路径。纸页仅读取原文件，无需导入、注册或搭建服务。编辑时可从工具栏用 Typora 打开 Markdown 文件，也可以交给 AI 或其他编辑器修改。
 
-应用只读取原文件。使用时无需安装 Node.js、启动服务或创建账户。编辑 Markdown 时可以从标题栏用 Typora 打开原文件，也可以让其他工具直接修改笔记。
+Windows 安装包和免安装包都兼容 x64 和 ARM64，无需另选处理器型号。已在 Windows x64 和 Windows 11 ARM64 上[验证安装、启动、阅读和卸载](https://github.com/junforge-dev/Zhiye/actions/runs/49540322355)。Windows 11 24H2 及以上的 ARM 电脑可原生运行。
 
-Mac 包使用临时签名，未经 Apple 公证。系统可能提示无法识别开发者。请从本仓库的 [Releases](https://github.com/junforge-dev/Zhiye/releases/latest) 下载。可将 [SHA256SUMS.txt](https://github.com/junforge-dev/Zhiye/releases/download/v1.3.0/SHA256SUMS.txt) 放到磁盘映像所在目录，在该目录执行以下命令。校验不通过时请勿打开。
+Windows 使用 .NET Framework 4.8 或更高版本和 Microsoft Edge WebView2。若提示缺少 WebView2，请从[微软官方下载页](https://developer.microsoft.com/microsoft-edge/webview2/#download-section)安装 Evergreen 运行时。安装版和免安装版共用 `%LOCALAPPDATA%\Zhiye` 下的偏好、示例副本和 WebView2 数据，卸载后保留。Mac 使用系统 WebKit。
+
+<details>
+<summary>核对下载来源与 SHA-256</summary>
+
+Windows 包未做发布者签名，Mac 包为临时签名、未经 Apple 公证。系统可能提示无法识别开发者。请从本仓库的 [Releases](https://github.com/junforge-dev/Zhiye/releases/latest) 下载，在下载目录运行对应命令，逐字核对 [SHA256SUMS.txt](https://github.com/junforge-dev/Zhiye/releases/download/v1.4.0/SHA256SUMS.txt) 中同名文件的哈希值。来源不明或校验失败时请勿打开。
+
+Windows PowerShell
+
+```powershell
+Get-FileHash .\Zhiye-1.4.0-Windows-* -Algorithm SHA256 | Format-List Path, Hash
+```
+
+Mac 终端
 
 ```sh
-shasum -a 256 -c SHA256SUMS.txt
+shasum -a 256 Zhiye-1.4.0-macOS-arm64.dmg
 ```
+
+</details>
 
 ## 按自己的习惯阅读
 
-- **保留文件夹结构。** 支持 `.md`、`.markdown`、`.html` 和 `.htm`。点笔记库旁的筛选图标可隐藏 `assets` 等目录，正文仍能引用里面的本地图片。
+- **保留文件夹结构。** 支持 `.md`、`.markdown`、`.mdown`、`.mkd`、`.html` 和 `.htm`。点笔记库旁的筛选图标可隐藏 `assets` 等目录，正文仍能引用里面的本地图片。
 - **让版面适合当前窗口。** 拖动左栏右边缘改变宽度，双击恢复自动宽度。点 **Aa** 调字体、字号、行距、字距、版心和外观。支持代码高亮、数学公式、表格、脚注、高亮标记和任务列表。
 - **读长文时固定章节目录。** 在右上角打开本页目录，再点「固定」。临时收起和展开时正文保持原来的宽度。目录与排版面板共用浮层，切换时不挤动正文。
-- **在外部编辑后接着读。** 纸页会留意当前笔记、相关资源与文件树的变化。点击库名旁的刷新按钮或按 **⌘ R**，即可重扫可见目录、清空缓存并重读当前笔记。其他笔记在打开时读取，Markdown 会尽量保留当前段落。
+- **在外部编辑后接着读。** 纸页会留意当前笔记、相关资源与文件树的变化。点击库名旁的刷新按钮，或按 **Ctrl+R**、**F5**（Windows）或 **⌘ R**（Mac），即可重扫可见目录、清空缓存并重读当前笔记。其他笔记在打开时读取，Markdown 会尽量保留当前段落。
 
 | 固定本页目录 | 调整阅读排版 |
 | --- | --- |
@@ -43,24 +61,52 @@ shasum -a 256 -c SHA256SUMS.txt
 
 [![纸页内预览带本地样式表的 HTML 收藏](docs/images/html.png)](docs/images/html.png)
 
+### Windows 阅读界面
+
+[![Windows 版纸页，左侧带搜索框的文件树和右侧 Markdown 正文](docs/images/windows.png)](docs/images/windows.png)
+
+Windows 版可直接点右上角的图钉固定标题栏。笔记和图片建议使用相对路径，指向所选目录内的盘符路径和 `file:///` 图片链接也能识别。纸页会跳过隐藏文件、目录联接和符号链接。云盘请先将笔记和图片下载到本机。
+
 ## 常用快捷键
 
-| 快捷键 | 操作 | 快捷键 | 操作 |
-| --- | --- | --- | --- |
-| ⌘ O | 打开笔记文件夹 | ⌘ R | 刷新整个笔记库 |
-| ⌘ K | 查找文件或路径 | ⌘ F | 在本页查找 |
-| ⌘ B | 展开或收起左栏 | ⇧ ⌘ T | 固定或自动隐藏标题栏 |
-| ⌘ [ / ⌘ ] | 后退或前进 | ⌘ J | 在访达中显示 |
-| ⌘ , | 阅读排版 | Esc | 关闭临时面板 |
+| 操作 | Windows | Mac |
+| --- | --- | --- |
+| 打开笔记文件夹 | Ctrl+O | ⌘ O |
+| 全量刷新 | Ctrl+R 或 F5 | ⌘ R |
+| 搜索文件名或路径 | Ctrl+K | ⌘ K |
+| 在本页查找 | Ctrl+F | ⌘ F |
+| 显示或收起左栏 | Ctrl+B | ⌘ B |
+| 固定或自动隐藏标题栏 | Ctrl+Shift+T | ⇧ ⌘ T |
+| 后退 / 前进 | Alt+← / Alt+→ | ⌘ [ / ⌘ ] |
+| 在资源管理器或访达中显示 | Ctrl+J | ⌘ J |
+| 阅读排版 | Ctrl+, | ⌘ , |
+| 关闭临时面板 | Esc | Esc |
 
 ## 从源码构建
 
-原生窗口和文件访问采用 Swift、AppKit 与 WebKit。阅读界面使用 React、TypeScript 和 Vite。准备 Apple 芯片的 Mac、Xcode 或命令行工具、Node.js 24 和 npm，在终端执行以下命令。
+两端共用 React、TypeScript 和 Vite 阅读界面。安装 Node.js 24 和 npm，然后在终端执行以下命令。
 
 ```sh
 git clone https://github.com/junforge-dev/Zhiye.git
 cd Zhiye
 npm ci
+```
+
+### Windows
+
+准备 PowerShell 7、.NET SDK 10 及以上和 Inno Setup 6。原生窗口使用 C#、WinForms 和 WebView2。构建时由 NuGet 还原 .NET Framework 4.8 引用程序集与依赖。
+
+```powershell
+pwsh -File Windows/build.ps1
+```
+
+安装版和免安装版位于 `dist/packages`。仅构建应用时可追加 `-BuildOnly`，运行 `dist/windows/Zhiye/Zhiye.exe`。第三方许可在应用旁的 `licenses` 文件夹中。可在 [Windows 构建](https://github.com/junforge-dev/Zhiye/actions/workflows/windows.yml) 手动运行打包、阅读器回归和安装卸载验证。
+
+### Mac
+
+准备 Apple 芯片的 Mac、Xcode 或命令行工具。原生窗口和文件访问使用 Swift、AppKit 与 WebKit。
+
+```sh
 ./script/build_and_run.sh --build
 ```
 
@@ -70,6 +116,9 @@ npm ci
 <summary>代码结构和回归测试</summary>
 
 ## 实现位置
+
+- `Windows/Library.cs` 和 `Windows/FolderMonitor.cs` 负责 Windows 文件访问、目录过滤和保存事件合并。`Windows/Resources.cs` 隔离 HTML 与主界面，`Windows/ReaderWindow.cs` 连接阅读器和 Windows 原生操作。
+- `src/platform.ts` 适配两端的原生消息接口、快捷键与文件管理器名称。
 
 - `native/Library.swift` 枚举目录、解析路径、读取文件、合并 FSEvents 事件。目录过滤只用于枚举，图片等资源可以位于被过滤的文件夹中。
 - `native/main.swift` 提供主窗口、打开目录、阅读偏好和 Typora、访达入口。只有来自应用主页面的消息才会调用原生操作。
@@ -82,7 +131,7 @@ npm ci
 - `src/article.css` 负责正文和 Markdown 元素。`src/ui.css` 负责窗口、文件树、主题和菜单。
 - `examples/` 是尚未选择笔记文件夹时使用的演示内容。实际示例副本在应用支持目录中。重新打包不会覆盖用户已有的副本。
 
-## 核对修改
+## Mac 回归测试
 
 ```sh
 npm run build
