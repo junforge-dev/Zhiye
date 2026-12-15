@@ -135,6 +135,8 @@ internal static class ReaderTests
         await Until("document.images[1].naturalWidth===62", "file URL");
         await Until("document.images[2].naturalWidth===62", "Windows drive path with underscores and spaces");
         await Until("document.querySelector('#files kbd')?.innerText==='Ctrl+K' && document.querySelector('.pin-title')", "Windows controls");
+        await Key("F5", "F5");
+        await Until("document.body.innerText.includes('已刷新')", "F5 refresh");
         await Key("k", "KeyK", 2);
         await Until("document.activeElement?.id==='query'", "Ctrl+K focuses the file search");
         await Key("b", "KeyB", 2);

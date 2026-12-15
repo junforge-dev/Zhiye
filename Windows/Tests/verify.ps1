@@ -73,9 +73,13 @@ function Test-ZhiyePackage([string] $folder) {
     if (![ReaderMachine]::IsWow64Process2($app.Handle, [ref]$cpu, [ref]$hostCpu)) { throw 'Cannot read process architecture' }
     Write-Host ("ProcessMachine 0x{0:X4}, NativeMachine 0x{1:X4}" -f $cpu,$hostCpu)
     $app.Refresh()
-    foreach ($module in $app.Modules) {
-      if ($module.ModuleName -eq 'WebView2Loader.dll') { Write-Host "WebView2 loader $($module.FileName)" }
+    $loader = $app.Modules | Where-Object ModuleName -eq 'WebView2Loader.dll' | Select-Object -First 1
+    if (!$loader) { throw 'WebView2 loader missing' }
+    $expected = if ($hostCpu -eq 0xAA64) { 'arm64' } else { 'x64' }
+    if ($loader.FileName -notlike "*\runtimes\win-$expected\native\WebView2Loader.dll") {
+      throw "Expected native $expected, loaded $($loader.FileName)"
     }
+    Write-Host "PASS native WebView2 loader $expected"
     Write-Host "PASS launched packaged reader and WebView2 from $folder"
   } finally {
     if (!$app.HasExited) {
