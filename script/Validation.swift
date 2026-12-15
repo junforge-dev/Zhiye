@@ -142,7 +142,7 @@
       }
       for selector in [
         ".sidebar-top button", ".open-folder", ".refresh-library", ".aa", ".outline-btn",
-        "header .external",
+        "header .external", ".favorite-note",
         ".sidebar-grip",
       ] {
         let pt = try await center(selector)
@@ -684,6 +684,72 @@
       try await js(
         "JSON.stringify(['switch',document.querySelector('h1')?.textContent,window.problems])")
       try await checkJS("window.problems.length===0", "no uncaught errors")
+      try await checkJS("document.querySelectorAll('.library-views button').length === 3", "three fixed library views")
+      try await click(".favorite-note")
+      try await click(".show-favorites")
+      try await checkJS(
+        "document.querySelectorAll('.tree-row').length===1 && !!document.querySelector('.saved-star')",
+        "favorite visible once with full path")
+      try await click(".show-recent")
+      try await checkJS(
+        "document.querySelector('.tree-row .entry').textContent==='阅读的节奏.md' && document.querySelectorAll('.tree-row[aria-selected=true]').length===1",
+        "recent list is deduplicated and most recent first")
+      try await click(".show-files")
+      send("searchText")
+      try await pause()
+      try await js("""
+        (()=>{const input=document.querySelector('#query')
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'旧车票')
+        input.dispatchEvent(new Event('input',{bubbles:true}))})()
+        """)
+      try await pause(850)
+      try await checkJS(
+        "document.querySelector('.snippet mark')?.textContent==='旧车票' && document.querySelectorAll('.result').length===1",
+        "Markdown body query finds a snippet without a filename match")
+      try await click(".tree-row.result")
+      try await pause()
+      try await checkJS(
+        "document.querySelector('article h1').textContent==='重读与回忆' && document.querySelector('#find')?.value==='旧车票' && !!document.querySelector('.find small').textContent",
+        "open body hit with in-page search")
+      try await checkJS(
+        "!document.querySelector('.inline-outline') || document.querySelector('.find').getBoundingClientRect().right < document.querySelector('.inline-outline').getBoundingClientRect().left",
+        "find panel clears pinned outline without a layout change")
+      try await capture("wk-body-search")
+      try await click(".search button")
+      try await clickFile("长文.md")
+      try await pause(1200)
+      try await js("document.querySelector('.scroller').scrollTop=18400")
+      try await pause(600)
+      try await checkJS("document.querySelector('.scroller').scrollTop>17000", "long article moved to mid-page")
+      try await clickFile("阅读的节奏.md")
+      try await clickFile("长文.md")
+      try await pause(1300)
+      try await checkJS("Math.abs(document.querySelector('.scroller').scrollTop-18400)<4", "resume when revisiting through the tree")
+      web.reload()
+      try await pause(2000)
+      for _ in 0..<25 {
+        if (try? await web.evaluateJavaScript("!!document.querySelector('article[data-ready]')")) as? Bool == true { break }
+        try await pause(160)
+      }
+      try await checkJS(
+        "document.querySelector('article h1').textContent==='大篇幅测试' && Math.abs(document.querySelector('.scroller').scrollTop-18400)<6",
+        "persist and restore position after a fresh web session")
+      try await click(".show-favorites")
+      try await checkJS("document.querySelector('.tree-row .entry')?.textContent==='阅读的节奏.md'", "favorite survives reload")
+      try await click(".show-recent")
+      try await click(".clear-recent")
+      try await click("dialog button:first-of-type")
+      try await checkJS("!!document.querySelector('.clear-recent')", "cancel history clearing")
+      try await click(".clear-recent")
+      try await click("dialog button.default")
+      try await checkJS("!document.querySelector('.tree-row')", "clear recent list")
+      try await click(".show-favorites")
+      try await click(".tree-row")
+      try await checkJS("document.querySelector('.favorite-note').getAttribute('aria-pressed')==='true'", "clearing history preserves favorites")
+      send("favorite")
+      try await pause()
+      try await checkJS("!document.querySelector('.tree-row') && !window.problems.length", "remove favorite via native command")
+      try await click(".show-files")
       if CommandLine.arguments.contains("--check-fullscreen") {
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)

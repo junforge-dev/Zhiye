@@ -15,6 +15,8 @@ import {
   ShieldCheck,
   ShieldAlert,
   ListFilter,
+  Star,
+  History,
 } from 'lucide-react'
 import {
   type Heading,
@@ -37,6 +39,7 @@ export function Toolbar({
   docked,
   reserved,
   page,
+  favorite,
   back,
   forward,
   act,
@@ -53,6 +56,7 @@ export function Toolbar({
   docked: boolean
   reserved: boolean
   page: string
+  favorite: boolean
   back: boolean
   forward: boolean
   act: (action: string) => void
@@ -134,6 +138,17 @@ export function Toolbar({
         )}
         <span className="truncate crumb-current">{leaf || library}</span>
       </div>
+      {page && (
+        <button
+          className="favorite-note"
+          aria-pressed={favorite}
+          aria-label={favorite ? '取消收藏' : '加入收藏'}
+          title={`${favorite ? '取消收藏' : '加入收藏'}  ${shortcut('D')}`}
+          onClick={() => act('favorite')}
+        >
+          <Star fill={favorite ? 'currentColor' : 'none'} />
+        </button>
+      )}
       {page &&
         (html ? (
           <>
@@ -660,6 +675,29 @@ export function Trust({ enable, close }: { enable: () => void; close: () => void
         <button onClick={close}>取消</button>
         <button className="default" onClick={enable}>
           仅本次启用
+        </button>
+      </div>
+    </dialog>
+  )
+}
+
+export function ClearRecent({ clear, close }: { clear: () => void; close: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    ref.current?.showModal()
+  }, [])
+  return (
+    <dialog ref={ref} data-popup onCancel={close} className="modal">
+      <div className="panel-head">
+        <History />
+        清空最近阅读？
+      </div>
+      <p>将清除这个笔记库中的最近阅读和续读位置，包括已隐藏的笔记。收藏和原文件会保留。</p>
+      <div className="row">
+        <span className="stretch" />
+        <button onClick={close}>取消</button>
+        <button className="default" onClick={clear}>
+          清空记录
         </button>
       </div>
     </dialog>

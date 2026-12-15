@@ -2,6 +2,7 @@ import { windows, shortcut } from './platform'
 import {
   useMemo,
   useLayoutEffect,
+  useEffect,
   useRef,
   useState,
   useDeferredValue,
@@ -20,26 +21,40 @@ import {
   RefreshCw,
   Search,
   ListFilter,
+  Star,
+  History,
+  Files,
+  TextSearch,
+  FileSearch,
+  Trash2,
   X,
 } from 'lucide-react'
+import type { Reading } from './reading'
+import { useBodySearch, type SearchRow } from './search'
 import { SidebarGrip } from './Layout'
 import { ancestors, isHTML, normalized, type Index, type FileEntry, type Menu } from './model'
 
 type SideProps = {
   idx: Index
+  id: string
+  revision: number
+  reading: Reading
   active: string
   name: string
   demo: boolean
   refreshing: boolean
   hide: boolean
   resize: (width: number) => void
-  open: (path: string) => void
+  open: (path: string, match?: string) => void
   act: (action: string) => void
   toggle: (menu: Menu) => void
   context: (e: MouseEvent, item: FileEntry) => void
 }
 export function Sidebar({
   idx,
+  id,
+  reading,
+  revision,
   active,
   name,
   demo,
@@ -55,15 +70,40 @@ export function Sidebar({
     () => new Set([...ancestors(active), ...(demo ? ['读书笔记', '技术手记'] : [])]),
   )
   const [keyword, setKeyword] = useState('')
+  const [view, setView] = useState<'files' | 'favorites' | 'recent'>('files')
+  const [body, setBody] = useState(false)
+  const [typing, setTyping] = useState(false)
+  const query = keyword.trim()
+  const searching = !!query || body
+  const flat = searching || view !== 'files'
+  const bodyResults = useBodySearch(id, idx, body && !typing ? query : '', revision)
+  const favorites = useMemo(() => new Set(reading.favorites), [reading.favorites])
+  const resetSearch = () => {
+    setKeyword('')
+    setBody(false)
+    setCursor(-1)
+  }
+  const focus = () => document.querySelector<HTMLInputElement>('#query')?.focus()
+  useEffect(() => {
+    const search = (e: Event) => setBody(Boolean((e as CustomEvent).detail))
+    document.addEventListener('paper-search', search)
+    return () => document.removeEventListener('paper-search', search)
+  }, [])
   const term = useDeferredValue(normalized(keyword.trim()))
   const [cursor, setCursor] = useState(-1)
   const tree = useRef<HTMLDivElement>(null)
   const [metrics, setMetrics] = useState({ top: 0, height: 760, unit: 40 })
   const { top, height, unit } = metrics
-  const rows = useMemo(() => {
+  const rows = useMemo<SearchRow[]>(() => {
+    if (body) return bodyResults.rows
     if (term) {
       const words = term.split(/\s+/)
       return idx.searchable.filter((item) => words.every((word) => item.key.includes(word)))
+    }
+    if (view !== 'files') {
+      const paths =
+        view === 'favorites' ? reading.favorites : reading.recent.map((item) => item.path)
+      return paths.flatMap((path) => idx.byPath.get(path) || [])
     }
     const list: FileEntry[] = []
     function walk(nodes: FileEntry[]) {
@@ -74,12 +114,12 @@ export function Sidebar({
     }
     walk(idx.roots)
     return list
-  }, [idx, expanded, term])
+  }, [idx, expanded, term, body, bodyResults.rows, view, reading])
 
   useLayoutEffect(() => {
     const node = tree.current!
     const observe = () => {
-      const unit = parseFloat(getComputedStyle(node).fontSize) * (term ? 3.36 : 2.53)
+      const unit = parseFloat(getComputedStyle(node).fontSize) * (body ? 5.05 : flat ? 3.56 : 2.53)
       const height = node.clientHeight,
         top = node.scrollTop
       if (height)
@@ -91,7 +131,7 @@ export function Sidebar({
     ro.observe(node)
     observe()
     return () => ro.disconnect()
-  }, [term, hide])
+  }, [body, flat, hide])
 
   useLayoutEffect(() => {
     setExpanded((current) => {
@@ -104,9 +144,9 @@ export function Sidebar({
   useLayoutEffect(() => {
     if (!tree.current) return
     tree.current.scrollTop = 0
-    setCursor(term ? 0 : -1)
+    setCursor(searching ? 0 : -1)
     setMetrics((m) => ({ ...m, top: 0 }))
-  }, [term])
+  }, [term, view, body])
   function assure(index: number) {
     const node = tree.current
     if (!node || index < 0 || hide) return
@@ -117,7 +157,7 @@ export function Sidebar({
   }
   const reveal = useRef('')
   useLayoutEffect(() => {
-    if (hide || term) {
+    if (hide || flat) {
       reveal.current = ''
       return
     }
@@ -127,9 +167,9 @@ export function Sidebar({
       assure(index)
       reveal.current = active
     }
-  }, [hide, active, rows, term, unit, height])
+  }, [hide, active, rows, flat, unit, height])
 
-  function select(item: FileEntry) {
+  function select(item: SearchRow) {
     if (!item) return
     if (item.children) {
       setExpanded((old) => {
@@ -139,8 +179,8 @@ export function Sidebar({
         return next
       })
     } else {
-      open(item.path)
-      if (keyword) {
+      open(item.path, item.snippet ? query : undefined)
+      if (keyword && !body) {
         setKeyword('')
         ;(document.activeElement as HTMLElement)?.blur()
       }
@@ -149,9 +189,9 @@ export function Sidebar({
   function keys(e: KeyboardEvent) {
     if (e.nativeEvent.isComposing) return
     const fromSearch = e.target instanceof HTMLInputElement
-    if (e.key === 'Escape' && fromSearch) {
+    if (e.key === 'Escape' && (fromSearch || searching)) {
       e.stopPropagation()
-      if (keyword) setKeyword('')
+      if (searching) resetSearch()
       else (e.target as HTMLInputElement).blur()
       return
     }
@@ -179,7 +219,7 @@ export function Sidebar({
       case 'ArrowLeft':
         if (fromSearch) return
         if (item?.children && expanded.has(item.path)) select(item)
-        else if (item && item.depth > 0)
+        else if (!flat && item && item.depth > 0)
           index = rows.findIndex((x) => x.path === ancestors(item.path).at(-1))
         break
       case 'ArrowRight':
@@ -211,19 +251,25 @@ export function Sidebar({
         value={keyword}
         spellCheck={false}
         autoComplete="off"
-        placeholder={windows ? '搜索笔记' : '搜索文件名或路径'}
+        placeholder={body ? '搜索 Markdown 正文' : windows ? '搜索笔记' : '搜索文件名或路径'}
         aria-label="搜索笔记"
-        title={`按文件名或路径搜索  ${shortcut('K')}`}
+        title={
+          body
+            ? `搜索 Markdown 正文  ${shortcut('Shift+F')}`
+            : `按文件名或路径搜索  ${shortcut('K')}`
+        }
         aria-controls="note-tree"
+        onCompositionStart={() => setTyping(true)}
+        onCompositionEnd={() => setTyping(false)}
         onChange={(e) => setKeyword(e.target.value)}
         onKeyDown={keys}
       />
-      {keyword ? (
+      {searching ? (
         <button
           aria-label="清空搜索"
           onClick={() => {
-            setKeyword('')
-            document.querySelector<HTMLInputElement>('#query')?.focus()
+            resetSearch()
+            focus()
           }}
         >
           <X />
@@ -273,6 +319,67 @@ export function Sidebar({
           <ListFilter />
         </button>
       </div>
+      <div className="library-views" role="group" aria-label={searching ? '搜索范围' : '笔记列表'}>
+        {searching ? (
+          <>
+            <button
+              className="search-names"
+              aria-pressed={!body}
+              onClick={() => {
+                setBody(false)
+                focus()
+              }}
+            >
+              <FileSearch />
+              文件名
+            </button>
+            <button
+              className="search-body"
+              aria-pressed={body}
+              title={`搜索 Markdown 正文  ${shortcut('Shift+F')}`}
+              onClick={() => {
+                setBody(true)
+                focus()
+              }}
+            >
+              <TextSearch />
+              正文
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              className="show-files"
+              aria-pressed={view === 'files'}
+              onClick={() => setView('files')}
+            >
+              <Files />
+              文件
+            </button>
+            <button
+              className="show-favorites"
+              aria-pressed={view === 'favorites'}
+              onClick={() => setView('favorites')}
+            >
+              <Star />
+              收藏
+            </button>
+            <button
+              className="show-recent"
+              aria-pressed={view === 'recent'}
+              onClick={() => setView('recent')}
+            >
+              <History />
+              最近
+            </button>
+          </>
+        )}
+      </div>
+      {body && bodyResults.progress && (
+        <div className="search-progress" role="status">
+          {bodyResults.progress}
+        </div>
+      )}
       <div
         ref={tree}
         className="tree"
@@ -288,7 +395,23 @@ export function Sidebar({
           if (Math.abs(y - top) > unit * 2) setMetrics({ ...metrics, top: y })
         }}
       >
-        {!rows.length && <p className="tree-empty">{term ? '没有匹配的笔记' : '暂无可见笔记'}</p>}
+        {!rows.length && (
+          <p className="tree-empty">
+            {body
+              ? !query
+                ? '输入关键词，搜索当前可见的 Markdown 文件'
+                : bodyResults.done
+                  ? '没有匹配的正文'
+                  : ''
+              : term
+                ? '没有匹配的笔记'
+                : view === 'favorites'
+                  ? `还没有可见的收藏。按 ${shortcut('D')} 收藏当前笔记。`
+                  : view === 'recent'
+                    ? '暂无最近阅读的笔记'
+                    : '暂无可见笔记'}
+          </p>
+        )}
         <div className="tree-inner" style={{ height: unit * rows.length }}>
           {rows.slice(start, end).map((item, i) => {
             const folder = Boolean(item.children),
@@ -302,11 +425,16 @@ export function Sidebar({
                 key={item.path}
                 role="treeitem"
                 id={'note-row-' + index}
-                aria-level={term ? 1 : item.depth + 1}
-                aria-label={term ? item.path : item.name}
+                aria-level={flat ? 1 : item.depth + 1}
+                aria-label={flat ? item.path : item.name}
                 aria-selected={active === item.path}
                 aria-expanded={folder ? opened : undefined}
-                className={'tree-row' + (term ? ' match' : '') + (cursor === index ? ' focus' : '')}
+                className={
+                  'tree-row' +
+                  (flat ? ' match' : '') +
+                  (item.snippet ? ' result' : '') +
+                  (cursor === index ? ' focus' : '')
+                }
                 style={
                   {
                     top: unit * index,
@@ -321,14 +449,14 @@ export function Sidebar({
                 }}
                 onContextMenu={(e) => context(e, item)}
               >
-                {folder && !term ? (
+                {folder && !flat ? (
                   opened ? (
                     <ChevronDown className="disclosure" />
                   ) : (
                     <ChevronRight className="disclosure" />
                   )
                 ) : (
-                  !term && <span className="disclosure" />
+                  !flat && <span className="disclosure" />
                 )}
                 {folder ? (
                   <Folder className="tree-folder" />
@@ -342,17 +470,33 @@ export function Sidebar({
                     <span>{stem}</span>
                     {dot > 0 && <span className="extension">{item.name.slice(dot)}</span>}
                   </span>
-                  {term && (
+                  {flat && (
                     <small className="truncate path-end">
                       <bdi>{item.path.slice(0, -item.name.length - 1) || name}</bdi>
                     </small>
                   )}
+                  {item.snippet && (
+                    <small className="snippet">
+                      {Array.from(item.snippet.before).slice(-6).join('')}
+                      <mark>{item.snippet.match}</mark>
+                      {item.snippet.after}
+                    </small>
+                  )}
                 </div>
+                {favorites.has(item.path) && !body && (
+                  <Star className="saved-star" fill="currentColor" aria-label="已收藏" />
+                )}
               </div>
             )
           })}
         </div>
       </div>
+      {!searching && view === 'recent' && reading.recent.length > 0 && (
+        <button className="clear-recent" data-popup onClick={() => toggle('clearRecent')}>
+          <Trash2 />
+          清空最近阅读
+        </button>
+      )}
       {!hide && <SidebarGrip resize={resize} />}
     </aside>
   )

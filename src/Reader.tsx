@@ -1,3 +1,4 @@
+import { fingerprint } from './reading'
 import { shortcut } from './platform'
 import { useEffect, useRef, useState, memo, type MouseEvent, type ReactNode } from 'react'
 import { FileQuestion, FolderOpen, BookOpen, X, ZoomIn, ZoomOut, Scan } from 'lucide-react'
@@ -40,13 +41,13 @@ function readingEdge(pane: HTMLElement) {
   )
 }
 
-// Save a block only when leaving a document. Page history remains in memory.
+// Sample one visible block when scrolling settles or the user leaves a note.
 // A pixel offset alone becomes stale if the next note has a different layout.
 export function savePlace(page?: Page) {
   if (!page || isHTML(page.path)) return
   const pane = document.querySelector<HTMLElement>('.scroller')
   const article = pane?.querySelector<HTMLElement>('article[data-ready]')
-  if (!pane || !article) return
+  if (!pane || !article || article.dataset.page !== page.path) return
   page.position = pane.scrollTop
   page.place = undefined
   if (pane.scrollTop < 8) return
@@ -56,7 +57,7 @@ export function savePlace(page?: Page) {
     page.place = {
       index,
       top: target.getBoundingClientRect().top,
-      prefix: target.textContent?.slice(0, 100) || '',
+      fingerprint: fingerprint(target.textContent || ''),
     }
 }
 
@@ -359,8 +360,17 @@ export const Reader = memo(function Reader({
       }
       const place = location.current.place
       if (first.current && place && !anchor) {
-        const target = article.children[place.index]
-        if (target && target.textContent?.startsWith(place.prefix)) {
+        // Small insertions from an external editor can shift the paragraph.
+        // Probe nearby blocks, then fall back to the old scroll offset.
+        const at = (i: number) => {
+          const node = article.children[i]
+          return node && fingerprint(node.textContent || '') === place.fingerprint
+            ? node
+            : undefined
+        }
+        let target = at(place.index)
+        for (let d = 1; !target && d <= 64; d++) target = at(place.index - d) || at(place.index + d)
+        if (target) {
           pane.scrollTop += target.getBoundingClientRect().top - place.top
         }
       }
@@ -468,6 +478,7 @@ export const Reader = memo(function Reader({
       <div className="reading-spread">
         <div className="reading-sheet">
           <article
+            data-page={path}
             className="article"
             ref={paper}
             hidden={Boolean(issue)}

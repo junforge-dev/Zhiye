@@ -8,6 +8,8 @@
 https://developer.microsoft.com/microsoft-edge/webview2/#download-section
 
 Ctrl+K    搜索文件名或路径
+Ctrl+Shift+F    搜索可见 Markdown 原文，点结果在页内定位
+Ctrl+D    收藏或取消收藏当前笔记
 Ctrl+F    在当前笔记中查找
 Ctrl+B    显示或收起侧栏
 Ctrl+J    在资源管理器中显示原文件
@@ -19,3 +21,6 @@ Alt+左 / 右    后退或前进
 纸页只读。编辑时可用 Typora 或其他编辑器。HTML 笔记默认禁用脚本，只对可信网页临时启用交互。
 阅读偏好及 WebView2 数据位于 %LOCALAPPDATA%\Zhiye。卸载保留这些数据，也不会删除笔记。
 下载与说明    https://junforge-dev.github.io/Zhiye/
+
+每个笔记库独立保留最近 100 篇的相对路径与 Markdown 续读位置。HTML 只保存路径。可在「最近」底部清空记录，收藏保留。当前文件夹隐藏的内容不出现在列表和正文结果里。
+正文搜索匹配 Markdown 源文件，每篇显示第一个片段，最多 200 篇。链接地址和标记语法可能不出现在渲染后的正文里。

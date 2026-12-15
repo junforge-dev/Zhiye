@@ -16,6 +16,9 @@ final class PaperApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
   private let prefs = UserDefaults.standard
   private let monitor = FolderMonitor()
   private let worker = DispatchQueue(label: "local.zhiye.index", qos: .userInitiated)
+  private var supportFolder: URL!
+  private var visibleNotes = Set<String>()
+  private let searchQueue = DispatchQueue(label: "local.zhiye.search", qos: .utility)
   var current: Library { handler.library! }
   private var filters: [String] { prefs.stringArray(forKey: "filters") ?? defaultFilters }
   private var indexFile: URL { Bundle.main.resourceURL!.appendingPathComponent("web/index.html") }
@@ -29,6 +32,7 @@ final class PaperApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
       let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent(Bundle.main.bundleIdentifier!)
     #endif
+    supportFolder = support
     if let path = prefs.string(forKey: "folder") {
       setLibrary(URL(fileURLWithPath: path))
     } else {
@@ -120,6 +124,7 @@ final class PaperApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
     command(files, "打开文件夹…", "o", "choose")
     command(files, "在访达中显示", "j", "reveal")
     command(files, "刷新笔记库", "r", "reload")
+    command(files, "收藏或取消收藏", "d", "favorite")
     files.addItem(.separator())
     files.addItem(
       withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
@@ -132,6 +137,8 @@ final class PaperApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
     }
     edit.addItem(.separator())
     command(edit, "在本页查找…", "f", "find")
+    command(edit, "搜索 Markdown 正文…", "f", "searchText")
+    edit.items.last?.keyEquivalentModifierMask = [.command, .shift]
     let view = group("显示")
     command(view, "搜索笔记", "k", "search")
     command(view, "切换侧边栏", "b", "sidebar")
@@ -157,7 +164,7 @@ final class PaperApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
     case "typesetting": return markdown
     case "back": return canGoBack
     case "forward": return canGoForward
-    case "reveal", "find": return hasDocument
+    case "reveal", "find", "favorite": return hasDocument
     default: return true
     }
   }
@@ -174,6 +181,7 @@ final class PaperApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
     let lib = Library(url, filters: filters)
     handler.resetPage()
     handler.library = lib
+    visibleNotes.removeAll()
     monitor.watch(lib.root) { [weak self] paths, refresh in
       guard self?.current.id == lib.id else { return }
       var event: [String: Any] = ["paths": paths, "refresh": refresh, "id": lib.id]
@@ -208,17 +216,22 @@ final class PaperApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
       switch action {
       case "scan":
         let last = prefs.string(forKey: "last") ?? ""
+        let storage = ReadingStore(support: supportFolder, root: lib.root)
         let style = prefs.dictionary(forKey: "style") ?? [:]
         let viewLayout = layout
         let isDemo = prefs.string(forKey: "folder") == nil
         worker.async {
           let result = Result { try lib.list() }
+          let reading = storage.load()
           DispatchQueue.main.async {
             let error: String
             let files: [String]
             switch result {
             case .success(let paths):
               files = paths
+              if self.current.id == lib.id, self.current.filters == lib.filters {
+                self.visibleNotes = Set(paths)
+              }
               error = ""
             case .failure(let e):
               files = []
@@ -228,10 +241,36 @@ final class PaperApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
               [
                 "id": lib.id, "root": lib.root.path,
                 "name": isDemo ? "示例笔记" : lib.root.lastPathComponent, "demo": isDemo,
-                "files": files, "last": last, "style": style, "layout": viewLayout,
+                "files": files, "last": last, "reading": reading, "style": style, "layout": viewLayout,
                 "filters": lib.filters,
                 "error": error,
               ], nil)
+          }
+        }
+      case "writeReading":
+        guard let state = obj["state"] as? String else { reply(false, nil); return }
+        if obj["forgetLast"] as? Bool == true { prefs.removeObject(forKey: "last") }
+        let storage = ReadingStore(support: supportFolder, root: lib.root)
+        worker.async {
+          let result = Result { try storage.save(state) }
+          DispatchQueue.main.async {
+            switch result {
+            case .success: reply(true, nil)
+            case .failure(let error): reply(nil, error.localizedDescription)
+            }
+          }
+        }
+      case "searchText":
+        let visible = visibleNotes
+        let paths = obj["paths"] as? [String] ?? []
+        let query = obj["query"] as? String ?? ""
+        searchQueue.async {
+          let result = Result { try lib.search(query, paths: paths, visible: visible) }
+          DispatchQueue.main.async {
+            switch result {
+            case .success(let response): reply(response, nil)
+            case .failure(let error): reply(nil, error.localizedDescription)
+            }
           }
         }
       case "read":
@@ -289,6 +328,7 @@ final class PaperApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
           prefs.set(rules, forKey: "filters")
           // Filtering is a view change. Keep the current root, resource URLs and history.
           handler.library?.filters = rules
+          visibleNotes.removeAll()
         }
         reply(true, nil)
       case "choose":

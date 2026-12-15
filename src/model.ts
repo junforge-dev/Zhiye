@@ -39,6 +39,7 @@ export interface Library {
   layout?: Partial<Layout>
   style: Partial<ReadingStyle>
   last: string
+  reading?: string
   error: string
 }
 export interface Heading {
@@ -54,9 +55,10 @@ export interface Page {
   path: string
   anchor?: string
   position?: number
-  place?: { index: number; top: number; prefix: string }
+  place?: { index: number; top: number; fingerprint: string }
 }
-export type Menu = 'find' | 'style' | 'outline' | 'filters' | 'trust' | 'context' | 'none'
+export type Menu =
+  'find' | 'style' | 'outline' | 'filters' | 'trust' | 'context' | 'clearRecent' | 'none'
 export function isHTML(path: string) {
   return /\.html?$/i.test(path)
 }
@@ -156,6 +158,7 @@ export function indexNotes(lib: Library) {
   const roots: FileEntry[] = []
   const searchable: FileEntry[] = []
   const names = new Map<string, string>()
+  const byPath = new Map<string, FileEntry>()
   for (const path of lib.files) {
     const parts = path.split('/')
     let siblings = roots,
@@ -182,6 +185,7 @@ export function indexNotes(lib: Library) {
     const leaf = { path, key, depth: parts.length - 1, name: parts.at(-1)! }
     siblings.push(leaf)
     names.set(key, path)
+    byPath.set(path, leaf)
   }
   function order(a: FileEntry, b: FileEntry) {
     if (!!a.children !== !!b.children) return a.children ? -1 : 1
@@ -200,6 +204,6 @@ export function indexNotes(lib: Library) {
     }
   }
   sort(roots)
-  return { roots, searchable, names, folders }
+  return { roots, searchable, names, folders, byPath }
 }
 export type Index = ReturnType<typeof indexNotes>

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Search, ChevronUp, ChevronDown, X } from 'lucide-react'
+import { textMatches } from './textMatches'
 import { native } from './model'
 
 // Build the index only while Find is in use. Inline emphasis does not split a match.
@@ -30,17 +31,11 @@ function makeIndex(article: HTMLElement) {
     return { node: nodes[lo], offset: index - starts[lo] }
   }
   return (needle: string) => {
-    const result: { start: number; end: number }[] = []
-    if (needle) {
-      const re = new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu')
-      let match: RegExpExecArray | null
-      while ((match = re.exec(plain)))
-        result.push({ start: match.index, end: match.index + match[0].length - 1 })
-    }
+    const matches = textMatches(plain, needle)
     return {
-      count: result.length,
+      count: matches.count,
       range: (i: number) => {
-        const { start, end } = result[i]
+        const { start, end } = matches.at(i)
         const a = point(start),
           b = point(end)
         const r = new Range()
@@ -56,9 +51,17 @@ function clearHighlights() {
   CSS.highlights?.delete('paper-hit')
   CSS.highlights?.delete('paper-current')
 }
-export function FindPanel({ html, close }: { html: boolean; close: () => void }) {
+export function FindPanel({
+  html,
+  close,
+  initial = '',
+}: {
+  html: boolean
+  close: () => void
+  initial?: string
+}) {
   const field = useRef<HTMLInputElement>(null)
-  const [text, setText] = useState('')
+  const [text, setText] = useState(initial)
   const [here, setHere] = useState(0)
   const [status, setStatus] = useState('')
   const index = useRef<ReturnType<typeof makeIndex> | null>(null)
@@ -67,7 +70,7 @@ export function FindPanel({ html, close }: { html: boolean; close: () => void })
   const [typing, setTyping] = useState(false)
   useLayoutEffect(() => {
     const selected = window.getSelection()?.toString().trim()
-    if (selected && selected.length < 100 && !selected.includes('\n')) setText(selected)
+    if (!initial && selected && selected.length < 100 && !selected.includes('\n')) setText(selected)
     field.current?.focus()
   }, [])
   useEffect(() => {
@@ -105,7 +108,12 @@ export function FindPanel({ html, close }: { html: boolean; close: () => void })
     if (scroller) {
       const rect = match.getBoundingClientRect()
       const area = scroller.getBoundingClientRect()
-      if (rect.top < area.top + 64 || rect.bottom > area.bottom - 32)
+      const find = field.current?.closest('.find')?.getBoundingClientRect()
+      const top =
+        find && rect.right > find.left && rect.left < find.right
+          ? Math.max(area.top + 64, find.bottom + 12)
+          : area.top + 64
+      if (rect.top < top || rect.bottom > area.bottom - 32)
         scroller.scrollTop += rect.top - area.top - area.height * 0.38
       const overflow = match.startContainer.parentElement?.closest('pre,table')
       if (overflow) {
@@ -135,7 +143,7 @@ export function FindPanel({ html, close }: { html: boolean; close: () => void })
       const lookup = (index.current ??= makeIndex(article))
       const hits = (results.current = lookup(text))
       if (!hits.count) {
-        setStatus(text ? '未找到' : '')
+        setStatus(text ? (initial && text === initial ? '原文匹配' : '未找到') : '')
         return
       }
       if (CSS.highlights && typeof Highlight !== 'undefined' && hits.count <= 500) {
@@ -170,7 +178,12 @@ export function FindPanel({ html, close }: { html: boolean; close: () => void })
           }
         }}
       />
-      <small aria-live="polite">{status}</small>
+      <small
+        aria-live="polite"
+        title={status === '原文匹配' ? '匹配到 Markdown 原文，渲染后的可见文字可能不同' : undefined}
+      >
+        {status}
+      </small>
       <div className="find-tools">
         <button aria-label="上一处" title="上一处 ⇧ ↩" onClick={() => step(true)}>
           <ChevronUp />

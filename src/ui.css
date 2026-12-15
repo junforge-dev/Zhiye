@@ -373,6 +373,96 @@ body.resizing iframe {
     padding-inline: 0.16rem;
   }
 }
+.library-views {
+  display: flex;
+  align-items: stretch;
+  gap: 0.18rem;
+  margin: 0 0.94rem 0.38rem;
+  height: 2.42rem;
+  flex: none;
+  border-bottom: 1px solid var(--line);
+}
+.library-views button {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  font-size: 0.89rem;
+  gap: 0.38em;
+  color: var(--muted);
+  position: relative;
+  border-radius: 0.35rem;
+}
+.library-views button .lucide,
+.clear-recent .lucide {
+  color: currentColor;
+  width: 1.13em;
+  height: 1.13em;
+}
+.library-views [aria-pressed='true'],
+.library-views [aria-pressed='true']:hover > .lucide {
+  color: var(--accent);
+  font-weight: 580;
+}
+.library-views [aria-pressed='true']::after {
+  position: absolute;
+  content: '';
+  height: 2px;
+  inset-inline: 12%;
+  bottom: -1px;
+  background: var(--accent);
+  border-radius: 2px;
+}
+.tree-row .row-text {
+  flex: 1;
+}
+.tree-row .lucide.saved-star:not(.disclosure),
+header .favorite-note[aria-pressed='true'] > .lucide {
+  color: var(--accent);
+}
+.tree-row .lucide.saved-star:not(.disclosure) {
+  width: 0.94em;
+  height: 0.94em;
+}
+.clear-recent {
+  font-size: 0.87rem;
+  color: var(--muted);
+  align-self: center;
+  padding: 0.4rem 0.78rem;
+  margin-bottom: 0.75rem;
+}
+.search-progress {
+  margin: 0.28rem 1.26rem;
+  color: var(--muted);
+  font-size: 0.82em;
+  font-variant-numeric: tabular-nums;
+}
+.tree-row.match .snippet {
+  display: block;
+  color: var(--text);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 0.86em;
+  font-weight: 400;
+}
+.tree-row .snippet mark {
+  background: var(--mark);
+  color: var(--ink);
+  border-radius: 0.18em;
+}
+@container files (max-width: 238px) {
+  .library-views {
+    margin-inline: 0.62rem;
+  }
+  .library-views button {
+    gap: 0.26em;
+  }
+  .library-views button .lucide {
+    width: 1.04em;
+    height: 1.04em;
+  }
+}
 .disclosure {
   width: 0.95rem;
   height: 0.95rem;
@@ -1216,6 +1306,10 @@ button.default:hover:not(:disabled) {
   padding: 0.36rem 0.42rem 0.36rem 0.86rem;
   gap: 0.52rem;
   border-radius: 0.72rem;
+}
+/* Leave the pinned outline and its header accessible without moving the article. */
+main[data-outline-space='true'] .find {
+  right: calc(var(--toc-width) + var(--toc-right) + 0.9rem);
 }
 .find > .lucide {
   width: 1.08em;

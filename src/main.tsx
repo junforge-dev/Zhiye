@@ -9,11 +9,20 @@ import {
   type MouseEvent,
 } from 'react'
 import { createRoot } from 'react-dom/client'
-import { EyeOff, FolderSearch, ExternalLink } from 'lucide-react'
+import { EyeOff, FolderSearch, ExternalLink, Star } from 'lucide-react'
 import { invalidateNotes } from './markdown'
+import { checkpoint, loadReading, markVisit, maxFavorites, type Reading } from './reading'
 import { FindPanel } from './Find'
 import { Sidebar } from './Sidebar'
-import { Toolbar, StylePanel, Outline, FilterPanel, Trust, ReadingPanel } from './Controls'
+import {
+  Toolbar,
+  StylePanel,
+  Outline,
+  FilterPanel,
+  Trust,
+  ReadingPanel,
+  ClearRecent,
+} from './Controls'
 import { Reader, NoNotes, jump, keepReadingPosition, savePlace } from './Reader'
 import { useRoomForOutline, useTitlebar } from './Layout'
 import {
@@ -58,6 +67,11 @@ function Paper() {
   const [vault, setVault] = useState<Vault>()
   const [page, setPage] = useState<Page>(initial)
   const [version, setVersion] = useState(0)
+  const [reading, setReading] = useState<Reading>(() => loadReading())
+  const records = useRef(reading)
+  const scrollTimer = useRef(0)
+  const [findText, setFindText] = useState('')
+  const [searchRevision, refreshSearch] = useState(0)
   const [style, setStyle] = useState<ReadingStyle>(initialStyle)
   const [layout, setLayout] = useState<Layout>(initialLayout)
   const [chrome, setChrome] = useState<WindowChrome>(
@@ -120,14 +134,82 @@ function Paper() {
     if (narrow.matches && (next === 'style' || next === 'outline')) setHidden(true)
     setMenu((prev) => (prev === next ? 'none' : next))
   }
-  const rememberScroll = useCallback((position: number) => {
-    const { pages, at } = trail.current
-    if (pages[at]) pages[at].position = position
-  }, [])
+  const storeReading = useCallback(
+    (value: Reading, mode: 'update' | 'location' | 'clear' = 'update') => {
+      const current = library.current
+      if (!current) return
+      records.current = value
+      if (mode !== 'location') setReading(value)
+      void native('writeReading', {
+        id: current.data.id,
+        state: JSON.stringify(value),
+        forgetLast: mode === 'clear',
+      }).catch(() => {
+        if (library.current?.data.id === current.data.id)
+          notify('无法保存本机阅读记录，请检查存储空间与权限')
+      })
+    },
+    [notify],
+  )
+  const keepPage = useCallback(
+    (persist: boolean) => {
+      clearTimeout(scrollTimer.current)
+      const { pages, at } = trail.current
+      const here = pages[at]
+      if (!here || isHTML(here.path) || here.path !== records.current.recent[0]?.path) return
+      savePlace(here)
+      if (here.position === undefined) return
+      const [previous, ...others] = records.current.recent
+      const next = checkpoint(here)
+      if (JSON.stringify(previous) === JSON.stringify(next)) return
+      const changed = { ...records.current, recent: [next, ...others] }
+      if (persist) storeReading(changed, 'location')
+      else records.current = changed
+    },
+    [storeReading],
+  )
+  const rememberScroll = useCallback(
+    (position: number) => {
+      const { pages, at } = trail.current
+      if (!pages[at]) return
+      pages[at].position = position
+      clearTimeout(scrollTimer.current)
+      scrollTimer.current = window.setTimeout(() => keepPage(true), 260)
+    },
+    [keepPage],
+  )
+  useEffect(() => {
+    const flush = () => keepPage(true)
+    window.addEventListener('blur', flush)
+    window.addEventListener('pagehide', flush)
+    return () => {
+      clearTimeout(scrollTimer.current)
+      window.removeEventListener('blur', flush)
+      window.removeEventListener('pagehide', flush)
+    }
+  }, [keepPage])
+  function favorite(path: string) {
+    if (!path || !library.current?.idx.byPath.has(path)) return
+    const { favorites } = records.current
+    const saved = favorites.includes(path)
+    if (!saved && favorites.length >= maxFavorites) {
+      notify(`当前笔记库最多可收藏 ${maxFavorites} 篇笔记`)
+      return
+    }
+    storeReading({
+      ...records.current,
+      favorites: saved ? favorites.filter((v) => v !== path) : [path, ...favorites],
+    })
+    notify(saved ? '已取消收藏' : '已加入收藏', 1250)
+  }
   const display = useCallback(
     (next: Page, mode: 'new' | 'jump' | 'reset' = 'new') => {
       const history = trail.current
-      if (mode === 'new') savePlace(history.pages[history.at])
+      if (mode === 'new') keepPage(false)
+      if (mode !== 'jump' && next.path && !next.anchor && next.position === undefined) {
+        const saved = records.current.recent.find((entry) => entry.path === next.path)
+        if (saved) next = { ...saved }
+      }
       if (mode === 'reset') {
         history.pages = []
         history.at = -1
@@ -145,13 +227,14 @@ function Paper() {
       setPage(next)
       active.current = next
       if (next.path && library.current) {
+        storeReading(markVisit(records.current, next))
         void native('remember', {
           id: library.current.data.id,
           path: next.path,
         }).catch((e) => notify(message(e)))
       }
     },
-    [notify],
+    [notify, keepPage, storeReading],
   )
   const visitHistory = useCallback(
     (index: number) => {
@@ -160,7 +243,7 @@ function Paper() {
       if (!to) return
       const path = library.current?.idx.names.get(normalized(to.path))
       if (!path) return
-      savePlace(h.pages[h.at])
+      keepPage(false)
       h.at = index
       display(
         {
@@ -171,13 +254,14 @@ function Paper() {
         'jump',
       )
     },
-    [display],
+    [display, keepPage],
   )
   const follow = useCallback(
     (target: Page) => {
       const lib = library.current
       if (!lib) return
-      const path = lib.idx.names.get(normalized(target.path))
+      const path =
+        lib.idx.byPath.get(target.path)?.path || lib.idx.names.get(normalized(target.path))
       if (!path) {
         notify('未找到这篇笔记，请检查路径或隐藏目录设置')
         return
@@ -212,6 +296,11 @@ function Paper() {
           notify(`笔记库暂时无法读取，已保留上次内容。可按 ${shortcut('R')} 重试。`)
           return
         }
+        if (!same) {
+          clearTimeout(scrollTimer.current)
+          records.current = loadReading(data.reading)
+          setReading(records.current)
+        }
         const idx = indexNotes(data)
         const next = { data, idx }
         setVault(next)
@@ -221,7 +310,8 @@ function Paper() {
           setStyle({ ...initialStyle, ...data.style })
           setLayout({ ...initialLayout, ...data.layout })
         }
-        const retained = idx.names.get(normalized((same && current) || data.last))
+        const preferred = (same && current) || data.last || records.current.recent[0]?.path || ''
+        const retained = idx.byPath.get(preferred)?.path || idx.names.get(normalized(preferred))
         setFailure(data.error)
         if (same && refreshRequested.current && !data.error) {
           setVersion((v) => v + 1)
@@ -305,7 +395,7 @@ function Paper() {
     setCtx({
       item,
       x: Math.max(8, Math.min(innerWidth - 214, e.clientX)),
-      y: Math.max(8, Math.min(innerHeight - 100, e.clientY)),
+      y: Math.max(8, Math.min(innerHeight - 145, e.clientY)),
     })
     setMenu('context')
   }
@@ -346,6 +436,8 @@ function Paper() {
           if (isHTML(here)) setTrusted(false)
           setVersion((v) => v + 1)
         }
+        if (event.paths.some((p) => /\.(md|markdown|mdown|mkd)$/i.test(p)))
+          refreshSearch((n) => n + 1)
         const fresh = event.paths.some(
           (p) =>
             /\.(md|markdown|mdown|mkd|html?)$/i.test(p) &&
@@ -357,6 +449,7 @@ function Paper() {
       if (command === 'find') {
         if (!active.current.path) return
         if (narrow.matches) setHidden(true)
+        setFindText('')
         setMenu('find')
         requestAnimationFrame(() => {
           const field = document.querySelector<HTMLInputElement>('#find')
@@ -368,6 +461,9 @@ function Paper() {
       close()
       const path = active.current.path
       switch (command) {
+        case 'favorite':
+          favorite(value || path)
+          break
         case 'navigate':
           follow({ path: value })
           break
@@ -387,8 +483,12 @@ function Paper() {
           } else changeLayout({ sidebarWidth: 0 })
           break
         }
+        case 'searchText':
         case 'search': {
           const focus = () => {
+            document.dispatchEvent(
+              new CustomEvent('paper-search', { detail: command === 'searchText' }),
+            )
             const input = document.querySelector<HTMLInputElement>('#query')
             input?.focus()
             input?.select()
@@ -400,6 +500,7 @@ function Paper() {
           break
         }
         case 'choose':
+          keepPage(true)
           if (await native('choose')) await scan('change')
           break
         case 'reload':
@@ -451,7 +552,8 @@ function Paper() {
       }
       if (!e.metaKey && !e.ctrlKey) return
       const commands: Record<string, string> = {
-        f: 'find',
+        f: e.shiftKey ? 'searchText' : 'find',
+        d: 'favorite',
         k: 'search',
         ...(e.shiftKey ? { t: 'pinTitle' } : {}),
         b: 'sidebar',
@@ -496,13 +598,22 @@ function Paper() {
         <Sidebar
           key={vault.data.id}
           idx={vault.idx}
+          id={vault.data.id}
+          reading={reading}
+          revision={searchRevision}
           active={page.path}
           name={vault.data.name}
           demo={vault.data.demo}
           refreshing={refreshing}
           hide={hidden}
           resize={(sidebarWidth) => changeLayout({ sidebarWidth })}
-          open={(path) => follow({ path })}
+          open={(path, match) => {
+            follow(match ? { path, position: 0 } : { path })
+            if (match) {
+              setFindText(match)
+              setMenu('find')
+            }
+          }}
           act={act}
           toggle={toggle}
           context={context}
@@ -519,6 +630,7 @@ function Paper() {
         <Toolbar
           hidden={!data || hidden}
           library={data?.name || '纸页'}
+          favorite={reading.favorites.includes(page.path)}
           heading={outline[0]}
           hasHeadings={!!outline.length}
           fixed={layout.fixedTitle}
@@ -533,7 +645,14 @@ function Paper() {
           menu={menu}
           trusted={trusted}
         />
-        {menu === 'find' && <FindPanel html={isHTML(page.path)} close={close} />}
+        {menu === 'find' && (
+          <FindPanel
+            key={page.path + ':' + findText}
+            initial={findText}
+            html={isHTML(page.path)}
+            close={close}
+          />
+        )}
         {page.path && !isHTML(page.path) && (
           <ReadingPanel
             key={'tools:' + page.path}
@@ -591,6 +710,17 @@ function Paper() {
           apply={apply}
         />
       )}
+      {menu === 'clearRecent' && (
+        <ClearRecent
+          close={close}
+          clear={() => {
+            clearTimeout(scrollTimer.current)
+            storeReading({ ...records.current, recent: [] }, 'clear')
+            close()
+            notify('已清空此笔记库的最近阅读和续读位置')
+          }}
+        />
+      )}
       {menu === 'trust' && (
         <Trust
           close={close}
@@ -614,6 +744,10 @@ function Paper() {
             </button>
           ) : (
             <>
+              <button onClick={() => act('favorite', ctx.item.path)}>
+                <Star />
+                {reading.favorites.includes(ctx.item.path) ? '取消收藏' : '加入收藏'}
+              </button>
               {!isHTML(ctx.item.path) && (
                 <button onClick={() => act('typora', ctx.item.path)}>
                   <ExternalLink />用 Typora 打开

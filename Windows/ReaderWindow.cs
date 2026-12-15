@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Collections.Generic;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -18,6 +19,8 @@ internal sealed class ReaderWindow : Form
     internal readonly WebView2 View = new() { Dock = DockStyle.Fill, AllowExternalDrop = false };
     private readonly string data;
     private readonly Preferences settings;
+    private readonly ReadingStore readingStore;
+    private HashSet<string> visible = new(StringComparer.Ordinal);
     private NoteLibrary library;
     private FolderMonitor? monitor;
     private Resources resources = null!;
@@ -29,6 +32,7 @@ internal sealed class ReaderWindow : Form
         data = directory;
         Directory.CreateDirectory(data);
         settings = Preferences.Load(data);
+        readingStore = new ReadingStore(data);
         library = settings.Folder.Length == 0
             ? new NoteLibrary(Preferences.Examples(data), true)
             : new NoteLibrary(settings.Folder);
@@ -130,6 +134,8 @@ internal sealed class ReaderWindow : Form
             Keys.Control | Keys.O => "choose",
             Keys.Control | Keys.K => "search",
             Keys.Control | Keys.F => "find",
+            Keys.Control | Keys.Shift | Keys.F => "searchText",
+            Keys.Control | Keys.D => "favorite",
             Keys.Control | Keys.B => "sidebar",
             Keys.Control | Keys.J => "reveal",
             Keys.Control | Keys.Oemcomma => "typesetting",
@@ -179,6 +185,7 @@ internal sealed class ReaderWindow : Form
         try
         {
             files = await Task.Run(() => folder.List(filters));
+            if (folder == library && settings.Filters == filters) visible = new(files, StringComparer.Ordinal);
             Watch(folder);
         }
         catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
@@ -186,7 +193,7 @@ internal sealed class ReaderWindow : Form
         return new
         {
             id = folder.Id, root = folder.Root.Replace('\\', '/'), name = folder.Name,
-            demo = folder.Demo, files, filters, last, layout = settings.Layout, style = settings.Style, error
+            demo = folder.Demo, files, filters, last, reading = await readingStore.Load(folder), layout = settings.Layout, style = settings.Style, error
         };
     }
 
@@ -246,6 +253,14 @@ internal sealed class ReaderWindow : Form
         {
             case "appearance": ApplyAppearance((string?)message["theme"]); return true;
             case "scan": return await Scan(folder);
+            case "writeReading":
+                if ((bool?)message["forgetLast"] == true) { settings.Last = ""; settings.Save(data); }
+                return await readingStore.Save(folder, (string?)message["state"] ?? "");
+            case "searchText":
+                var current = visible;
+                var query = (string?)message["query"] ?? "";
+                var paths = message["paths"]?.ToObject<string[]>() ?? Array.Empty<string>();
+                return await Task.Run(() => TextSearch.Search(folder, current, paths, query));
             case "read": return await Task.Run(() => folder.Read(path));
             case "choose":
                 var selected = Desktop.Choose(this);
@@ -257,6 +272,7 @@ internal sealed class ReaderWindow : Form
                 resources.Selected = "";
                 settings.Folder = selected;
                 settings.Last = "";
+                visible = new(StringComparer.Ordinal);
                 library = next;
                 break;
             case "remember":
@@ -267,6 +283,7 @@ internal sealed class ReaderWindow : Form
                 settings.Last = path;
                 break;
             case "filters":
+                visible = new(StringComparer.Ordinal);
                 settings.Filters = message["filters"]?.ToObject<string[]>() ?? NoteLibrary.Defaults;
                 break;
             case "layout":

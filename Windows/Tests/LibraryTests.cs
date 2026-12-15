@@ -1,5 +1,7 @@
 using System;
 using System.Diagnostics;
+using System.Collections.Generic;
+using Newtonsoft.Json.Linq;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -42,6 +44,12 @@ internal static class LibraryTests
         var library = new NoteLibrary(root);
         Check(library.List(NoteLibrary.Defaults).Count == 4, "tree, default filters, hidden files and case");
         Check(library.List(new[] { "中文.*", "书*产", "*目录", "asse*ts" }).Count == 2, "wildcard filters");
+        var visible = new HashSet<string>(library.List(NoteLibrary.Defaults));
+        var match = JObject.FromObject(TextSearch.Search(library, visible, new[] { "文 稿 #1%.md", "ASSETS/隐藏.md", "书.资产/第二篇.HTML" }, "跨平台"));
+        var hits = (JArray)match["hits"]!;
+        Check(hits.Count == 1 && (string?)hits[0]["path"] == "文 稿 #1%.md" && (string?)hits[0]["match"] == "跨平台",
+            "body search returns a snippet and omits excluded folders and HTML");
+        Check(Blocked(() => TextSearch.Search(library, visible, new string[49], "test")), "bounded search batches");
         Check(library.Read("文 稿 #1%.md") == text, "Unicode name, space, percent, hash and UTF-8 BOM");
         Check(library.Read("父目录/子目录/书签.mkd") == text && library.Read("书.资产/第二篇.HTML") == text,
             "UTF-16 big/little endian and nested files");

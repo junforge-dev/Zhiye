@@ -48,6 +48,24 @@ enum LibraryChecks {
     let custom = Library(base, filters: defaultFilters + ["文章", "art*"])
     let filtered = try custom.list()
     precondition(filtered.count == 3)
+    let visible = Set(result)
+    try write("文章/思路.MD", "🌙中文 CaseSensitive 有内容")
+    let search = try lib.search("casesensitive", paths: ["文章/思路.MD", "asset/skip.md", "文章/附录.html"], visible: visible)
+    let hits = search["hits"] as! [[String: String]]
+    precondition(hits.count == 1 && hits.first?["match"] == "CaseSensitive")
+    precondition(hits.first?["before"] == "🌙中文 " && hits.first?["after"] == " 有内容")
+    let excluded = try lib.search("#", paths: ["文章/附录.html", "asset/skip.md", "Link.md"], visible: visible)
+    precondition((excluded["hits"] as? [[String: String]])?.isEmpty == true)
+    precondition((try? lib.search("a", paths: Array(repeating: "a.md", count: 49), visible: visible)) == nil)
+    let testSupport = base.appendingPathComponent(".testSupport")
+    let storage = ReadingStore(support: testSupport, root: base)
+    try storage.save("first")
+    try storage.save("second")
+    precondition(ReadingStore(support: testSupport, root: base).load() == "second")
+    precondition(ReadingStore(support: testSupport, root: base.appendingPathComponent("文章")).load() == "")
+    precondition((try? storage.save(String(repeating: "甲", count: 400000))) == nil)
+    precondition(storage.load() == "second")
+    print("OK: body search, hidden sources, snapshot persistence and isolation")
     let unfiltered = try Library(base, filters: []).list()
     precondition(unfiltered.count > result.count)
     let folder = base.appendingPathComponent("大量测试")
@@ -65,6 +83,19 @@ enum LibraryChecks {
         Int((ProcessInfo.processInfo.systemUptime - start) * 1000), "ms")
       precondition(paths.count == 10006)
     }
+    let indexed = try lib.list()
+    let visibleBatch = Set(indexed)
+    let began = ProcessInfo.processInfo.systemUptime
+    var cursor = 0
+    while cursor < indexed.count {
+      let paths = Array(indexed[cursor..<min(cursor + 48, indexed.count)])
+      let result = try lib.search("这段文字在测试目录中不存在", paths: paths, visible: visibleBatch)
+      let checked = result["processed"] as! Int
+      precondition(checked > 0 && checked <= paths.count)
+      precondition((result["hits"] as! [[String: String]]).isEmpty)
+      cursor += checked
+    }
+    print("text search", cursor, "paths in", Int((ProcessInfo.processInfo.systemUptime - began) * 1000), "ms")
     print("OK")
   }
 }
