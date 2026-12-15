@@ -72,3 +72,12 @@ $run = Start-Process $uninstaller.FullName -ArgumentList '/VERYSILENT /NORESTART
 if ($run.ExitCode -or (Test-Path "$installation/Zhiye.exe")) { throw 'Uninstall failed' }
 if (!(Test-Path "$env:LOCALAPPDATA/Zhiye/preferences.json")) { throw 'Preference file missing after uninstall' }
 Write-Host 'PASS installer, normal exit, uninstaller, retained preferences'
+
+# Reference the same binaries as the end user without shipping test hooks.
+dotnet build Windows/Tests/Zhiye.Tests.csproj -c Release "-p:Version=$version" --nologo
+if ($LASTEXITCODE) { throw 'Test build failed' }
+$testApp = Join-Path $root 'test-reader'
+Copy-Item "$portable/Zhiye" $testApp -Recurse
+Copy-Item 'Windows/Tests/bin/Release/net48/Zhiye.Tests.exe*' $testApp
+& "$testApp/Zhiye.Tests.exe" $root $qa
+if ($LASTEXITCODE) { throw 'Reader checks failed' }

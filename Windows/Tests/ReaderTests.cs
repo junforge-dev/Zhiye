@@ -1,0 +1,189 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Text;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using static Zhiye.LibraryTests;
+
+namespace Zhiye;
+
+// Runs alongside an unpacked copy of the shipping executable. Only synthetic
+// test notes and bundled examples are used, with a fresh WebView2 profile.
+internal static class ReaderTests
+{
+    private static ReaderWindow window = null!;
+    private static string output = "";
+    private static CoreWebView2 Web => window.View.CoreWebView2;
+    private static Task<string> JS(string code) => Web.ExecuteScriptAsync(code);
+
+    private static async Task Until(string expression, string name)
+    {
+        var watch = Stopwatch.StartNew();
+        while (watch.Elapsed.TotalSeconds < 14)
+        {
+            if (await JS("Boolean(" + expression + ")") == "true")
+            { Check(true, name); return; }
+            await Task.Delay(100);
+        }
+        throw new Exception("Timed out: " + name + " " + await JS("document.body?.innerText.slice(0,450)"));
+    }
+
+    private static async Task Shot(string name)
+    {
+        await Task.Delay(350);
+        using var file = File.Create(Path.Combine(output, name + ".png"));
+        await Web.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, file);
+    }
+
+    private static async Task<bool> Find(string text)
+    {
+        var result = await window.HandleRequest(new JObject { ["action"] = "find", ["text"] = text });
+        await window.HandleRequest(new JObject { ["action"] = "find", ["text"] = "" });
+        return (bool)result;
+    }
+
+    private static async Task RunUI(string temp)
+    {
+        var root = Directory.CreateDirectory(Path.Combine(temp, "测试笔记")).FullName;
+        var profile = Directory.CreateDirectory(Path.Combine(temp, "reader")).FullName;
+        var main = Path.Combine(root, "开始.md");
+        var local = Directory.CreateDirectory(Path.Combine(root, "文档.assets")).FullName;
+        var image = Path.Combine(local, "封面 图.svg");
+        const string svg = "<svg xmlns='http://www.w3.org/2000/svg' width='62' height='50'><rect width='62' height='50' fill='#565fc2'/></svg>";
+        File.WriteAllText(image, svg);
+        File.WriteAllText(Path.Combine(local, "隐藏.md"), "hidden");
+        const string note = "# 开始\n\n**强调** [文章](网页.html)\n\n![本地图](文档.assets/封面%20图.svg)\n\n## 章节\n\n正文";
+        File.WriteAllText(main, note + "\n\n![绝对路径](<" + new Uri(image).AbsoluteUri + ">)\n\n![Windows 路径](<" + image + ">)");
+        string html = Path.Combine(root, "网页.html");
+        string css = Path.Combine(local, "本地.css");
+        File.WriteAllText(css, "body { background-color: rgb(248, 250, 255); }");
+        File.WriteAllText(html, """
+            <!doctype html><meta charset="utf-8"><link href="文档.assets/本地.css" rel="stylesheet">
+            <h1>OfflineDocument</h1><p id="mode">StaticPreview</p>
+            <img src="文档.assets/封面%20图.svg"><a href="开始.md">返回</a>
+            <script>document.querySelector('#mode').textContent='TrustedInteraction'</script>
+            """);
+
+        new Preferences { Folder = root, Last = "开始.md" }.Save(profile);
+        using var reader = new ReaderWindow(profile);
+        window = reader;
+        window.Show();
+        await window.StartAsync();
+        var responses = new List<string>();
+        Web.WebResourceResponseReceived += (_, e) =>
+        {
+            string url = Uri.UnescapeDataString(e.Request.Uri);
+            if (e.Response.StatusCode == 200) responses.Add(url);
+            else Console.WriteLine("resource " + e.Response.StatusCode + " " + url);
+        };
+        await Until("document.querySelector('article h1')?.innerText==='开始'", "real WebView2, Markdown and last note");
+        await Until("document.querySelectorAll('.tree-row').length===2", "filtered file tree");
+        await Until("document.querySelector('article strong') && document.querySelectorAll('article img').length===3 && [...document.querySelectorAll('article img')].every(x=>x.naturalWidth===62)", "relative, file URL and Windows image paths");
+        await Until("document.querySelector('#files kbd')?.innerText==='Ctrl+K' && document.querySelector('.pin-title')", "Windows controls");
+        await JS("document.querySelector('.pin-title').click()");
+        await Until("document.querySelector('main').dataset.fixed==='false'", "toggle title pin");
+        await JS("document.querySelector('.pin-title').click()");
+        await JS("window.leftBefore=document.querySelector('article').getBoundingClientRect().left;document.querySelector('.aa').click()");
+        await Until("document.querySelector('.style-panel')?.innerText.includes('雅黑')", "Windows typography choices");
+        await JS("document.querySelector('.outline-btn').click()");
+        await Until("document.querySelector('.outline-list') && document.querySelector('article').getBoundingClientRect().left===window.leftBefore", "outline and style keep horizontal position");
+        await JS("document.querySelector('.outline-btn').click()");
+        File.WriteAllText(main + ".tmp", note.Replace("正文", "原子替换"));
+        File.Replace(main + ".tmp", main, null);
+        await Until("document.querySelector('article')?.innerText.includes('原子替换')", "external atomic save");
+        for (int i = 1; i <= 5; ++i) File.WriteAllText(main, note + "版本" + i);
+        await Until("document.querySelector('article')?.innerText.includes('版本5')", "coalesced burst of writes");
+        File.WriteAllText(image, svg.Replace("62", "82"));
+        await Until("document.querySelector('article img')?.naturalWidth===82", "asset update with unchanged Markdown");
+        File.WriteAllText(Path.Combine(root, "新增笔记.md"), "新增");
+        await Until("document.querySelectorAll('.tree-row').length===3", "new note discovered");
+        await JS("document.querySelector('.refresh-library').click()");
+        await Until("document.body.innerText.includes('已刷新')", "full manual refresh");
+        await JS("document.querySelector('article a').click()");
+        await Until("document.querySelector('iframe')?.getAttribute('sandbox')===''", "HTML sandbox by default");
+        await Task.Delay(900);
+        Check(responses.Exists(s => s.EndsWith("/本地.css")), "HTML stylesheet served");
+        Check(await Find("StaticPreview"), "HTML find and script disabled");
+        await Shot("html");
+        await JS("document.querySelector('.interactive').click()");
+        await Until("document.querySelector('dialog[open] .default')", "script consent dialog");
+        await JS("document.querySelector('dialog .default').click()");
+        await Until("document.querySelector('iframe')?.getAttribute('sandbox')==='allow-scripts'", "one-page interaction");
+        await Task.Delay(900);
+        Check(await Find("TrustedInteraction"), "local interaction and HTML find");
+        File.AppendAllText(css, "\nbody { color: navy; }");
+        await Until("document.querySelector('iframe')?.getAttribute('sandbox')===''", "dependency refresh revokes interaction");
+        window.Send("back");
+        await Until("document.querySelector('article h1')?.innerText==='开始'", "history restored");
+        Check(File.ReadAllText(main) == note + "版本5", "no note writes by the reader");
+        Check(Preferences.Load(profile).Layout.Value<bool>("fixedTitle"), "layout saved");
+        reader.Close();
+    }
+
+    private static async Task Examples(ReaderWindow example)
+    {
+        var view = example.View;
+        view.Dock = DockStyle.None;
+        view.Bounds = new Rectangle(0, 0, 1536, 1024);
+        window = example;
+        await window.StartAsync();
+        Console.WriteLine("WebView " + Web.Environment.BrowserVersionString);
+        await Until("document.querySelector('article h1')?.innerText==='阅读的节奏'", "shipped examples render");
+        Console.WriteLine("viewport " + await JS("[innerWidth,innerHeight,devicePixelRatio]"));
+        await Shot("windows");
+        await JS("document.querySelector('.aa').click()");
+        await Until("document.querySelector('.style-panel')", "display typography");
+        await Shot("windows-style");
+        await JS("document.querySelector('.outline-btn').click()");
+        await Until("document.querySelector('.outline-list')", "display outline");
+        await Shot("windows-outline");
+        await JS("document.querySelector('.outline-btn').click()");
+        view.Size = new Size(900, 660);
+        await Shot("windows-small");
+        example.Hide();
+    }
+
+    [STAThread]
+    public static int Main(string[] args)
+    {
+        Console.OutputEncoding = Encoding.UTF8;
+        string temp = args[0];
+        output = args[1];
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        int code = 1;
+        using var example = new ReaderWindow(Path.Combine(temp, "demo-profile"));
+        example.Shown += async (_, _) =>
+        {
+            try
+            {
+                await Examples(example);
+                await Task.Run(() => LibraryTests.Run(temp));
+                await RunUI(temp);
+                code = 0;
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine(ex.ToString());
+                try
+                {
+                    if (!window.IsDisposed)
+                    {
+                        Console.WriteLine(await JS("[location.href, document.body?.innerHTML.slice(-1600), [...document.images].map(i=>[i.src,i.naturalWidth])]"));
+                        await Shot("diagnostic");
+                    }
+                }
+                catch (Exception) { }
+            }
+            finally { example.Close(); }
+        };
+        Application.Run(example);
+        return code;
+    }
+}

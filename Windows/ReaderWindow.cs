@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Runtime.CompilerServices;
@@ -197,7 +196,7 @@ internal sealed class ReaderWindow : Form
         // In particular, do not show a modal folder picker inside a WebView2 event.
         Queue(async () =>
         {
-            try { Post(new { request, result = await Handle(message) }); }
+            try { Post(new { request, result = await HandleRequest(message) }); }
             catch (Exception ex) { Post(new { request, error = Describe(ex) }); }
         });
     }
@@ -212,7 +211,7 @@ internal sealed class ReaderWindow : Form
         _ => "暂时无法完成此操作，请稍后重试。"
     };
 
-    internal async Task<object> Handle(JObject message)
+    internal async Task<object> HandleRequest(JObject message)
     {
         var folder = library;
         var path = (string?)message["path"] ?? "";
