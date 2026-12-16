@@ -228,6 +228,13 @@ internal static class ReaderTests
         await Until("document.querySelector('iframe')?.getAttribute('sandbox')===''", "dependency refresh revokes interaction");
         window.Send("back");
         await Until("document.querySelector('article h1')?.innerText==='开始'", "history restored");
+        var chapter = Directory.CreateDirectory(Path.Combine(root, "课程")).FullName;
+        File.WriteAllText(Path.Combine(chapter, "第一课.md"),
+            "# 第一课\n\n![示意图](../.assets/插图/示意图.png)\n\n<img src=\"../.assets/插图/示意图.png\">");
+        await Until("document.querySelector('.tree-row[title=课程]')", "nested note is visible while dot assets stay hidden");
+        window.Send("navigate", "课程/第一课.md");
+        await Until("document.querySelector('article h1')?.innerText==='第一课' && document.images.length===2 && [...document.images].every(img=>img.naturalWidth===100)",
+            "nested Markdown and img tags read a PNG from ../.assets");
         Check(File.ReadAllText(main) == note + "版本5", "no note writes by the reader");
         Check(Preferences.Load(profile).Layout.Value<bool>("fixedTitle"), "layout saved");
         CheckPicker(reader);
@@ -268,8 +275,15 @@ internal static class ReaderTests
         await JS("document.querySelector('#query').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',keyCode:229,bubbles:true}))");
         await Until("document.activeElement.id==='query' && document.activeElement.value==='摘录' && document.querySelectorAll('.tree-row').length===1 && document.querySelector('article h1').innerText==='阅读的节奏'",
             "IME commit keeps characters, focus and results without opening a note");
+        await JS("document.querySelector('#query').dispatchEvent(new KeyboardEvent('keyup',{key:'Enter',bubbles:true}))");
+        await Key("Enter", "Enter");
+        await Until("document.querySelector('article h1')?.innerText==='如何做摘录' && document.querySelector('#query').value==='摘录'",
+            "a separate Enter opens the selected result and keeps the query");
         await JS("document.querySelector('.search button').click()");
         await Until("document.querySelector('.show-files')", "explicitly clear a filename search");
+        window.Send("back");
+        await Until("document.querySelector('article h1')?.innerText==='阅读的节奏'", "return after a filename search");
+        await JS("document.querySelector('#query').blur()");
         await JS("document.querySelector('.aa').click()");
         await Until("document.querySelector('.style-panel')", "display typography");
         await Shot("windows-style");
@@ -309,7 +323,14 @@ internal static class ReaderTests
         await Until("document.querySelector('.snippet mark')?.textContent==='旧车票' && document.querySelectorAll('.result').length===1", "body-only hit across notes");
         await JS("document.querySelector('.tree-row.result').click()");
         await Until("document.querySelector('article h1')?.innerText==='重读与回忆' && document.querySelector('#find')?.value==='旧车票' && document.querySelector('.find small')?.innerText.includes('1')", "open body result at first match");
+        // Keep the compact-window coverage above. Capture the same settled
+        // search result at the gallery resolution after the favorite toast exits.
+        await Web.CallDevToolsProtocolMethodAsync("Emulation.setDeviceMetricsOverride",
+            JsonConvert.SerializeObject(new { width = 1536, height = 1024, deviceScaleFactor = 2, mobile = false }));
+        await Until("!document.querySelector('.toast') && innerWidth===1536 && document.querySelector('#query').value==='旧车票' && document.querySelector('.snippet mark')?.innerText==='旧车票'",
+            "body search query and result survive resizing");
         await Shot("windows-search");
+        await Web.CallDevToolsProtocolMethodAsync("Emulation.clearDeviceMetricsOverride", "{}");
         await JS("document.querySelector('.search button').click()");
         await Until("document.querySelector('.show-recent')", "return to library views");
         await JS("document.querySelector('.show-recent').click()");
