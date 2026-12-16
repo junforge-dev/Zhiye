@@ -528,6 +528,10 @@ header .favorite-note[aria-pressed='true'] > .lucide {
 .tree-row.focus {
   background: var(--hover);
 }
+.tree-row[data-context] {
+  background: var(--hover);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
 .tree-row[aria-selected='true'] {
   color: var(--accent);
   background: var(--selected);
@@ -734,8 +738,14 @@ main[data-retracted] > iframe {
   border-top: 1px solid var(--line);
   margin: 0.51rem 0;
 }
+.app > .context-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 8;
+}
 .popover.context {
   position: fixed;
+  animation: none;
   width: 205px;
 }
 .panel-head {
@@ -946,24 +956,17 @@ main[data-retracted] > iframe {
   color: var(--muted);
 }
 .outline-head .dock-outline {
-  font-weight: 450;
-  gap: 0.35em;
-  padding-inline: 0.48em;
+  width: 2.12em;
+  height: 2.12em;
+  padding: 0;
 }
-.outline-head .dock-outline span {
-  font-size: 0.93em;
-}
-.outline-head .dock-outline[aria-pressed='true'] {
-  color: var(--accent);
-  font-weight: 510;
-}
-.outline-head .dock-outline .lucide {
+.dock-outline[aria-pressed='false'] .lucide,
+.pin-title[aria-pressed='false'] .lucide {
   transform: rotate(39deg);
 }
-.outline-head .dock-outline[aria-pressed='true'] .lucide {
+.outline-head .dock-outline[aria-pressed='true'] .lucide,
+.pin-title[aria-pressed='true'] .lucide {
   color: var(--accent);
-  fill: var(--selected);
-  transform: rotate(0);
 }
 .outline-head .dock-outline[aria-disabled='true'] {
   opacity: 0.55;

@@ -1,7 +1,8 @@
+import { localImageSource } from './localLinks'
 import { windows } from './platform'
 import DOMPurify from 'dompurify'
 import Renderer from './render.worker?worker&inline'
-import { localLink, resource, type RenderResult } from './model'
+import { baseName, decode, localLink, normalized, resource, type RenderResult } from './model'
 
 // Keep a single off-main-thread parser warm. Discard abandoned jobs immediately.
 let parser: Worker | undefined
@@ -101,6 +102,40 @@ DOMPurify.addHook('uponSanitizeAttribute', (node, attr) => {
     if (!attr.attrValue) attr.keepAttr = false
   }
 })
+// Keep the original image and its URL in the document so the watcher and
+// manual refresh can retry a missing or temporarily unreadable attachment.
+function unavailable(this: HTMLImageElement) {
+  if (this.hasAttribute('data-failed') || this.hidden || this.naturalWidth) return
+  const path = decode(new URL(this.src).pathname.slice(1))
+  const label = document.createElement('span')
+  label.dataset.imageError = ''
+  label.textContent = '图片未加载 · ' + (this.alt || baseName(path))
+  label.title = path + '\n请检查文件名和格式，并确认打开的文件夹同时包含笔记和图片。'
+  this.dataset.failed = ''
+  this.after(label)
+  this.addEventListener(
+    'load',
+    () => {
+      label.remove()
+      delete this.dataset.failed
+    },
+    { once: true },
+  )
+}
+
+let imageRevision = 0
+export function refreshImages(article: HTMLElement, changed?: Set<string>) {
+  const version = 'image-' + ++imageRevision
+  for (const img of article.querySelectorAll<HTMLImageElement>('img[data-local]')) {
+    if (changed && !changed.has(img.dataset.local!)) continue
+    const url = new URL(img.src)
+    url.searchParams.set('v', version)
+    // A hidden, lazy image would never request a restored file.
+    if (img.hasAttribute('data-failed')) img.loading = 'eager'
+    img.src = url.href
+  }
+}
+
 export function cleanChunk(html: string, id: string, path: string, version: number, root: string) {
   const section = DOMPurify.sanitize(html, {
     RETURN_DOM_FRAGMENT: true,
@@ -159,11 +194,12 @@ export function cleanChunk(html: string, id: string, path: string, version: numb
     if (src && /^data:image\/(?:webp|gif|bmp|jpe?g|png|avif);base64,/i.test(src)) continue
     try {
       if (!src) throw new Error()
-      const next = localLink(id, path, src, root)
+      const next = localLink(id, path, localImageSource(src), root)
       const url = new URL(resource(id, next.path))
       url.hash = next.anchor
       url.searchParams.set('v', String(version))
-      img.dataset.local = ''
+      img.dataset.local = normalized(next.path)
+      img.addEventListener('error', unavailable)
       img.src = url.href
     } catch {
       img.removeAttribute('src')

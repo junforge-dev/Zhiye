@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Search, ChevronUp, ChevronDown, X } from 'lucide-react'
+import { useSearchInput } from './useSearchInput'
 import { textMatches } from './textMatches'
 import { native } from './model'
 
@@ -13,7 +14,7 @@ function makeIndex(article: HTMLElement) {
   let length = 0
   while ((node = walker.nextNode())) {
     const text = node as Text
-    if (!text.length || text.parentElement?.closest('.katex-mathml,button,script,style')) continue
+    if (!text.length || text.parentElement?.closest('.katex-mathml,button,script,style,[data-image-error]')) continue
     nodes.push(text)
     starts.push(length)
     parts.push(text.data)
@@ -60,14 +61,12 @@ export function FindPanel({
   close: () => void
   initial?: string
 }) {
-  const field = useRef<HTMLInputElement>(null)
-  const [text, setText] = useState(initial)
+  const { field, text, setText, handlers } = useSearchInput(initial)
   const [here, setHere] = useState(0)
   const [status, setStatus] = useState('')
   const index = useRef<ReturnType<typeof makeIndex> | null>(null)
   const results = useRef<ReturnType<ReturnType<typeof makeIndex>> | null>(null)
   const [revision, refresh] = useState(0)
-  const [typing, setTyping] = useState(false)
   useLayoutEffect(() => {
     const selected = window.getSelection()?.toString().trim()
     if (!initial && selected && selected.length < 100 && !selected.includes('\n')) setText(selected)
@@ -131,7 +130,6 @@ export function FindPanel({
       .catch(() => setStatus('未找到'))
   }
   useEffect(() => {
-    if (typing) return
     const timer = setTimeout(() => {
       clearHighlights()
       if (html) {
@@ -153,7 +151,7 @@ export function FindPanel({
       show(0)
     }, 65)
     return () => clearTimeout(timer)
-  }, [text, revision, typing, html])
+  }, [text, revision, html])
   function step(back = false) {
     if (html) findHTML(back)
     else show(here + (back ? -1 : 1))
@@ -164,15 +162,12 @@ export function FindPanel({
       <input
         id="find"
         aria-label="在本页查找"
-        value={text}
+        {...handlers}
         autoComplete="off"
         placeholder="在本页查找"
         spellCheck={false}
-        onCompositionStart={() => setTyping(true)}
-        onCompositionEnd={() => setTyping(false)}
-        onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+          if (e.key === 'Enter') {
             e.preventDefault()
             step(e.shiftKey)
           }

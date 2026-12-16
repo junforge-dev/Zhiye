@@ -12,7 +12,8 @@ enum LibraryChecks {
       ".private.md", "asset/image.svg", "asset/skip.md", "Assets/Other.html", "images/图片 1.png",
       "想法.assets/skip.md", "文章/思路.MD", "文章/assets/内页.md", "文章/附录.html", "我的笔记.markdown",
       "articles/notes 1.md", "地理/图片#100%.md", "m/Docs.htm", "深层/图库.asset/skip.mdown",
-      "node_modules/site.md",
+      "node_modules/site.md", ".assets/示意图/插图.png", "文章/.asset/test.SVG", ".assets/hidden.md",
+      ".git/photo.png", ".assets/.secret/test.png", ".assets/site.js", ".assets/.private.png",
     ]
     func write(_ path: String, _ text: String = "") throws {
       let url = base.appendingPathComponent(path)
@@ -26,6 +27,9 @@ enum LibraryChecks {
     try fm.createSymbolicLink(
       at: base.appendingPathComponent("Alias"),
       withDestinationURL: base.appendingPathComponent("文章"))
+    try fm.createSymbolicLink(
+      at: base.appendingPathComponent(".assets/link.png"),
+      withDestinationURL: base.appendingPathComponent("images/图片 1.png"))
     let result = try lib.list()
     let expected = [
       "文章/思路.MD", "文章/附录.html", "我的笔记.markdown", "articles/notes 1.md", "地理/图片#100%.md",
@@ -45,6 +49,19 @@ enum LibraryChecks {
     }
     let asset = try lib.resolve("asset/image.svg", notesOnly: false)
     precondition(fm.fileExists(atPath: asset.path))
+    for item in [".assets/示意图/插图.png", "文章/.asset/test.SVG"] {
+      let image = try lib.resolve(item, notesOnly: false)
+      precondition(image.path == lib.root.appendingPathComponent(item).path)
+      precondition((try? lib.resolve(item)) == nil)
+    }
+    for item in [
+      ".assets/hidden.md", ".assets/site.js", ".assets/link.png", ".assets/.secret/test.png",
+      ".assets/.private.png", ".git/photo.png", ".assets/../images/图片 1.png", "./images/图片 1.png",
+    ] {
+      precondition((try? lib.resolve(item, notesOnly: false)) == nil)
+    }
+    precondition((try? lib.read(".assets/hidden.md")) == nil)
+    print("OK: hidden attachment folders allow only referenced local images")
     let custom = Library(base, filters: defaultFilters + ["文章", "art*"])
     let filtered = try custom.list()
     precondition(filtered.count == 3)
@@ -67,7 +84,7 @@ enum LibraryChecks {
     precondition(storage.load() == "second")
     print("OK: body search, hidden sources, snapshot persistence and isolation")
     let unfiltered = try Library(base, filters: []).list()
-    precondition(unfiltered.count > result.count)
+    precondition(unfiltered.count > result.count && !unfiltered.contains(".assets/hidden.md"))
     let folder = base.appendingPathComponent("大量测试")
     try fm.createDirectory(at: folder, withIntermediateDirectories: true)
     let blob = Data("# 测试条目\n\n用于检验文章读取。".utf8)

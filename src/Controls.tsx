@@ -238,7 +238,7 @@ export function Toolbar({
           onClick={() => act('pinTitle')}
           aria-pressed={fixed}
           title={(fixed ? '允许标题栏自动收起' : '固定标题栏') + '  Ctrl+Shift+T'}
-          aria-label="固定标题栏"
+          aria-label={fixed ? '取消固定标题栏' : '固定标题栏'}
         >
           <Pin fill={fixed ? 'currentColor' : 'none'} />
         </button>
@@ -558,8 +558,7 @@ export function Outline({
             canDock ? setDocked(!docked) : notify('加宽窗口或收起侧栏后，即可固定本页目录')
           }
         >
-          <Pin />
-          <span>{docked ? '已固定' : '固定'}</span>
+          <Pin fill={docked ? 'currentColor' : 'none'} aria-hidden="true" />
         </button>
         <button
           onClick={close}

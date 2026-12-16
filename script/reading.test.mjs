@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { checkpoint, fingerprint, loadReading, markVisit } from '../src/reading.ts'
+import MarkdownIt from 'markdown-it'
+import { installLocalLinks, localImageSource } from '../src/localLinks.ts'
 import { textMatches } from '../src/textMatches.ts'
 
 test('a checkpoint contains neither raw text, links, search strings nor HTML authorization', () => {
@@ -63,4 +65,62 @@ test('literal and Unicode matches keep exact code-unit offsets across sparse blo
   assert.equal(textMatches('`${...}`', '${').count, 1)
   assert.deepEqual(textMatches(text, '🔖').at(999), { start: 7992, end: 7993 })
   assert.throws(() => hits.at(hits.count), RangeError)
+})
+
+test('local image filenames distinguish # from a real fragment', () => {
+  assert.equal(localImageSource('../.assets/图 #2 (3).png'), '../.assets/图 %232 (3).png')
+  assert.equal(localImageSource('fig#1#2.svg#label'), 'fig%231%232.svg#label')
+  assert.equal(localImageSource('photo%23cover.png?v=2'), 'photo%23cover.png?v=2')
+  assert.equal(localImageSource('diagram.svg#view'), 'diagram.svg#view')
+  assert.equal(localImageSource('figure.png?v=1#target'), 'figure.png?v=1#target')
+  assert.equal(localImageSource('..\\.assets\\截图.svg'), '../.assets/截图.svg')
+  assert.equal(localImageSource('.assets%5c图.png'), '.assets/图.png')
+  assert.equal(
+    localImageSource('https://example.org/map#test.png'),
+    'https://example.org/map#test.png',
+  )
+})
+
+test('Typora destinations can include spaces, balanced parentheses and optional titles', () => {
+  const md = new MarkdownIt()
+  installLocalLinks(md)
+  for (const [raw, expected, title] of [
+    ['../.assets/插图/图 #2 (3).svg "标题"', '../.assets/插图/图 #2 (3).svg', '标题'],
+    ['../.assets/相册 (1)/图 (3).png', '../.assets/相册 (1)/图 (3).png'],
+    ['assets/有(空 格).png', 'assets/有(空 格).png'],
+    ['assets/a (b (c)).png', 'assets/a (b (c)).png'],
+    ['assets/2026-01-01 09.28.36.svg "插图 (1)"', 'assets/2026-01-01 09.28.36.svg', '插图 (1)'],
+    ["assets/foo bar.png 'hello'", 'assets/foo bar.png', 'hello'],
+    ['assets\\_截图.png', 'assets/_截图.png'],
+    ['..\\.assets\\图片 1.png', '../.assets/图片 1.png'],
+    ['<C:\\笔记\\_图 片.png>', 'C:/笔记/_图 片.png'],
+  ]) {
+    const token = md.parseInline('![图](' + raw + ')', {})[0].children[0]
+    assert.equal(token.type, 'image', raw)
+    assert.equal(decodeURIComponent(token.attrGet('src')), expected, raw)
+    assert.equal(token.attrGet('title'), title ?? null, raw)
+  }
+})
+
+test('local path extension preserves CommonMark titles, escapes and unrelated links', () => {
+  const plain = new MarkdownIt()
+  const md = new MarkdownIt()
+  installLocalLinks(md)
+  for (const line of [
+    '![图](a.png "图例 (1)")',
+    '![图](a.png (图例))',
+    '![图](a\\(b\\).png)',
+    '![图](<foo bar.png>)',
+    '![图](asset%20one.svg#id)',
+    '[x](https://example.org/hello world.png)',
+    '[x](bad link) ![图](file.png)',
+    '![图](bad link)\n![图](good.png)',
+    '[x](javascript:alert(1))',
+    '[x](#标题)',
+    '![a](ab (cd.png)',
+    '![a](dir/image.svg) ![b](dir/image.png)',
+    '![x](data:image/png;base64,YQ==)',
+    '![x](http://example.org/a(b).png)',
+  ])
+    assert.equal(md.render(line), plain.render(line), line)
 })

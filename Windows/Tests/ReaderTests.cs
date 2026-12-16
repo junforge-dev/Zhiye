@@ -63,6 +63,22 @@ internal static class ReaderTests
                 JsonConvert.SerializeObject(new { type, key, code, modifiers }));
     }
 
+    private static async Task ClickRow(string path, string button)
+    {
+        var bounds = JObject.Parse(await JS("""
+            (name => {
+              const row = [...document.querySelectorAll('.tree-row')].find(node => node.title === name);
+              const rect = row.getBoundingClientRect();
+              return {x:rect.left + rect.width / 2, y:rect.top + rect.height / 2};
+            })(
+            """ + JsonConvert.SerializeObject(path) + ")"));
+        var x = bounds.Value<double>("x");
+        var y = bounds.Value<double>("y");
+        foreach (var type in new[] { "mousePressed", "mouseReleased" })
+            await Web.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent",
+                JsonConvert.SerializeObject(new { type, x, y, button, clickCount = 1 }));
+    }
+
     [DllImport("user32.dll")]
     private static extern IntPtr GetLastActivePopup(IntPtr window);
     [DllImport("user32.dll")]
@@ -103,16 +119,28 @@ internal static class ReaderTests
         var image = Path.Combine(local, "封面 图.svg");
         const string svg = "<svg xmlns='http://www.w3.org/2000/svg' width='62' height='50'><rect width='62' height='50' fill='#565fc2'/></svg>";
         File.WriteAllText(image, svg);
+        var attachments = Directory.CreateDirectory(Path.Combine(root, ".assets", "插图")).FullName;
+        var diagram = Path.Combine(attachments, "示意图.png");
+        void SaveDiagram(int width)
+        {
+            using var bitmap = new Bitmap(width, 30);
+            bitmap.Save(diagram, System.Drawing.Imaging.ImageFormat.Png);
+        }
+        SaveDiagram(90);
+        File.WriteAllText(Path.Combine(attachments, "插图 #2 (3).svg"), svg);
+        File.WriteAllText(Path.Combine(attachments, "网页.svg"), svg);
+        File.WriteAllText(Path.Combine(attachments, "不可见.md"), "hidden");
         File.WriteAllText(Path.Combine(local, "隐藏.md"), "hidden");
         const string note = "# 开始\n\n**强调** [文章](网页.html)\n\n![本地图](文档.assets/封面%20图.svg)\n\n## 章节\n\n正文";
-        File.WriteAllText(main, note + "\n\n![绝对路径](<" + new Uri(image).AbsoluteUri + ">)\n\n![Windows 路径](<" + image + ">)");
+        File.WriteAllText(main, note + "\n\n![绝对路径](<" + new Uri(image).AbsoluteUri + ">)\n\n![Windows 路径](<" + image + ">)" +
+            "\n\n![隐藏附件](.assets/插图/示意图.png)\n\n![图例](.assets/插图/插图 #2 (3).svg \"标题\")");
         string html = Path.Combine(root, "网页.html");
         string css = Path.Combine(local, "本地.css");
         File.WriteAllText(css, "body { background-color: rgb(248, 250, 255); }");
         File.WriteAllText(html, """
             <!doctype html><meta charset="utf-8"><link href="文档.assets/本地.css" rel="stylesheet">
             <h1>OfflineDocument</h1><p id="mode">StaticPreview</p>
-            <img src="文档.assets/封面%20图.svg"><a href="开始.md">返回</a>
+            <img src="文档.assets/封面%20图.svg"><img src=".assets/插图/网页.svg"><a href="开始.md">返回</a>
             <script>document.querySelector('#mode').textContent='TrustedInteraction'</script>
             """);
 
@@ -130,10 +158,21 @@ internal static class ReaderTests
         };
         await Until("document.querySelector('article h1')?.innerText==='开始'", "real WebView2, Markdown and last note");
         await Until("document.querySelectorAll('.tree-row').length===2", "filtered file tree");
-        await Until("document.querySelector('article strong') && document.querySelectorAll('article img').length===3", "emphasis and three local images");
+        await Until("document.querySelector('article strong') && document.querySelectorAll('article img').length===5", "emphasis and five local images");
         await Until("document.images[0].naturalWidth===62", "relative image path");
         await Until("document.images[1].naturalWidth===62", "file URL");
         await Until("document.images[2].naturalWidth===62", "Windows drive path with underscores and spaces");
+        await Until("document.images[3].naturalWidth===90 && document.images[4].naturalWidth===62 && document.images[4].title==='标题'",
+            "PNG and Typora path containing spaces, hash and parentheses in .assets");
+        await JS("window.originalImage=document.images[0].src");
+        SaveDiagram(120);
+        await Until("document.images[3].naturalWidth===120", "hidden attachment refreshes on external edit");
+        Check(await JS("document.images[0].src===originalImage") == "true", "unrelated image stays loaded");
+        File.Delete(diagram);
+        await Until("document.querySelector('[data-image-error]')?.textContent.includes('隐藏附件')", "missing local image placeholder");
+        SaveDiagram(100);
+        await Until("!document.querySelector('[data-image-error]') && document.images[3].naturalWidth===100",
+            "restored file replaces placeholder without reloading the note");
         await Until("document.querySelector('#files kbd')?.innerText==='Ctrl+K' && document.querySelector('.pin-title')", "Windows controls");
         await Key("F5", "F5");
         await Until("document.body.innerText.includes('已刷新')", "F5 refresh");
@@ -176,6 +215,7 @@ internal static class ReaderTests
         await Until("document.querySelector('iframe')?.getAttribute('sandbox')===''", "HTML sandbox by default");
         await Task.Delay(900);
         Check(responses.Exists(s => s.EndsWith("/本地.css")), "HTML stylesheet served");
+        Check(responses.Exists(s => s.EndsWith("/.assets/插图/网页.svg")), "HTML image served from .assets");
         Check(await Find("StaticPreview"), "HTML find and script disabled");
         await Shot("html");
         await JS("document.querySelector('.interactive').click()");
@@ -209,13 +249,38 @@ internal static class ReaderTests
             JsonConvert.SerializeObject(new { width = 1536, height = 1024, deviceScaleFactor = 2, mobile = false }));
         await Until("devicePixelRatio===2 && innerWidth===1536", "high DPI layout");
         await Shot("windows");
+        await ClickRow("读书笔记/如何做摘录.md", "right");
+        await Until("document.querySelector('.context') && document.querySelector('article h1').innerText==='阅读的节奏'",
+            "context menu stays open on another note");
+        await Shot("windows-context");
+        await ClickRow("读书笔记/重读与回忆.md", "left");
+        await Until("!document.querySelector('.context') && document.querySelector('article h1').innerText==='阅读的节奏'",
+            "outside click does not open another row");
+        await ClickRow("读书笔记/如何做摘录.md", "right");
+        await Until("document.querySelector('.context')", "right-click can reopen the menu");
+        await Key("Escape", "Escape");
+        await Until("!document.querySelector('.context')", "Escape closes context menu");
+        await Key("k", "KeyK", 2);
+        await Until("document.activeElement?.id==='query'", "focus search for IME");
+        await Web.CallDevToolsProtocolMethodAsync("Input.imeSetComposition",
+            JsonConvert.SerializeObject(new { text = "zhai", selectionStart = 4, selectionEnd = 4 }));
+        await Web.CallDevToolsProtocolMethodAsync("Input.insertText", JsonConvert.SerializeObject(new { text = "摘录" }));
+        await JS("document.querySelector('#query').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',keyCode:229,bubbles:true}))");
+        await Until("document.activeElement.id==='query' && document.activeElement.value==='摘录' && document.querySelectorAll('.tree-row').length===1 && document.querySelector('article h1').innerText==='阅读的节奏'",
+            "IME commit keeps characters, focus and results without opening a note");
+        await JS("document.querySelector('.search button').click()");
+        await Until("document.querySelector('.show-files')", "explicitly clear a filename search");
         await JS("document.querySelector('.aa').click()");
         await Until("document.querySelector('.style-panel')", "display typography");
         await Shot("windows-style");
         await JS("document.querySelector('.outline-btn').click()");
         await Until("document.querySelector('.outline-list')", "display outline");
+        await Until("document.querySelector('.dock-outline[aria-pressed=false] svg') && !document.querySelector('.dock-outline').innerText.trim()",
+            "icon-only outline pin");
         await JS("document.querySelector('.dock-outline').click()");
         await Until("document.querySelector('[data-pinned=true]')", "pinned outline in reading area");
+        await Until("document.querySelector('.dock-outline[aria-pressed=true] svg') && !document.querySelector('.dock-outline').innerText.trim()",
+            "icon-only unpin");
         await Shot("windows-outline");
         await JS("document.querySelector('.dock-outline').click()");
         await JS("document.querySelector('.outline-btn').click()");

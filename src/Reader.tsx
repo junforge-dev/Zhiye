@@ -1,8 +1,9 @@
+import { imageExtension } from './localLinks'
 import { fingerprint } from './reading'
 import { shortcut } from './platform'
 import { useEffect, useRef, useState, memo, type MouseEvent, type ReactNode } from 'react'
 import { FileQuestion, FolderOpen, BookOpen, X, ZoomIn, ZoomOut, Scan } from 'lucide-react'
-import { cleanChunk, nextFrame, parseNote } from './markdown'
+import { cleanChunk, nextFrame, parseNote, refreshImages } from './markdown'
 import { localLink, native, normalized, resource, isHTML, type Heading, type Page } from './model'
 
 type ReaderProps = {
@@ -297,11 +298,7 @@ export const Reader = memo(function Reader({
         pane = scroller.current!
       // Avoid reflow on unrelated saves. Refresh local image URLs as necessary.
       if (source === lastText.current && !first.current) {
-        article.querySelectorAll<HTMLImageElement>('img[data-local]').forEach((img) => {
-          const url = new URL(img.src)
-          url.searchParams.set('v', String(version))
-          img.src = url.href
-        })
+        refreshImages(article)
         setIssue('')
         return
       }
@@ -429,7 +426,7 @@ export const Reader = memo(function Reader({
           if (next.anchor) {
             if (!jump(next.anchor)) notify('未找到对应的小节')
           } else scroller.current?.scrollTo({ top: 0 })
-        } else if (/\.(png|jpe?g|webp|bmp|gif|avif|svg)$/i.test(next.path)) {
+        } else if (imageExtension.test(next.path)) {
           setPhoto({
             src: resource(id, next.path),
             alt: link.textContent || '',

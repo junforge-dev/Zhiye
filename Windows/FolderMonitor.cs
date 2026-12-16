@@ -42,7 +42,8 @@ internal sealed class FolderMonitor : IDisposable
         if (name != null)
         {
             name = name.Replace('\\', '/');
-            if (name.StartsWith(".", StringComparison.Ordinal) || name.Contains("/.")) return;
+            if ((name.StartsWith(".", StringComparison.Ordinal) || name.Contains("/.")) &&
+                !NoteLibrary.AllowsPath(name.Split('/'), true)) return;
             string ext = Path.GetExtension(name);
             bool note = NoteLibrary.Notes.Contains(ext);
             // Ignore unrelated writes. Asset changes refresh only dependent pages.

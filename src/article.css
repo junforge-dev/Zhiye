@@ -448,6 +448,21 @@ main[data-font='kai'] {
   margin: 1.2em auto;
   border-radius: 0.3em;
 }
+.article img[data-failed] {
+  display: none;
+}
+.article [data-image-error] {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  padding: 0.38em 0.8em;
+  border: 1px dashed var(--border);
+  border-radius: 0.44em;
+  background: var(--hover);
+  color: var(--muted);
+  font-size: 0.86em;
+  cursor: help;
+}
 .article img.unavailable,
 .article img:not([src]) {
   font-size: 0.9em;

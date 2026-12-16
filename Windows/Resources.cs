@@ -25,7 +25,7 @@ internal sealed class Resources
     {
         [".html"] = "text/html; charset=utf-8", [".htm"] = "text/html; charset=utf-8",
         [".js"] = "text/javascript", [".mjs"] = "text/javascript", [".css"] = "text/css",
-        [".svg"] = "image/svg+xml", [".png"] = "image/png", [".jpg"] = "image/jpeg",
+        [".apng"] = "image/apng", [".svg"] = "image/svg+xml", [".png"] = "image/png", [".jpg"] = "image/jpeg",
         [".jpeg"] = "image/jpeg", [".gif"] = "image/gif", [".avif"] = "image/avif",
         [".webp"] = "image/webp", [".bmp"] = "image/bmp", [".ico"] = "image/x-icon",
         [".woff2"] = "font/woff2", [".woff"] = "font/woff", [".ttf"] = "font/ttf",
@@ -33,6 +33,9 @@ internal sealed class Resources
         [".m4a"] = "audio/mp4", [".wav"] = "audio/wav", [".mp4"] = "video/mp4",
         [".webm"] = "video/webm", [".mov"] = "video/quicktime"
     };
+
+    internal static bool IsImage(string extension) =>
+        Mime.TryGetValue(extension, out var type) && type.StartsWith("image/", StringComparison.Ordinal);
 
     internal static bool IsAsset(string extension) =>
         Mime.ContainsKey(extension) && !NoteLibrary.Notes.Contains(extension);

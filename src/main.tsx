@@ -1,4 +1,4 @@
-import { shortcut, revealLabel, windows } from './platform'
+import { shortcut, windows } from './platform'
 import {
   useCallback,
   useRef,
@@ -9,8 +9,9 @@ import {
   type MouseEvent,
 } from 'react'
 import { createRoot } from 'react-dom/client'
-import { EyeOff, FolderSearch, ExternalLink, Star } from 'lucide-react'
-import { invalidateNotes } from './markdown'
+import { FileMenu, type FileTarget } from './FileMenu'
+import { imageExtension } from './localLinks'
+import { invalidateNotes, refreshImages } from './markdown'
 import { checkpoint, loadReading, markVisit, maxFavorites, type Reading } from './reading'
 import { FindPanel } from './Find'
 import { Sidebar } from './Sidebar'
@@ -33,7 +34,6 @@ import {
   type Layout,
   type WindowChrome,
   normalized,
-  decode,
   isHTML,
   type Library,
   type ReadingStyle,
@@ -81,7 +81,7 @@ function Paper() {
   const [hidden, setHidden] = useState(narrow.matches)
   const [night, setNight] = useState(dark.matches)
   const [menu, setMenu] = useState<Menu>('none')
-  const [ctx, setCtx] = useState<{ item: FileEntry; x: number; y: number }>()
+  const [ctx, setCtx] = useState<FileTarget>()
   const [extraRule, setExtraRule] = useState('')
   const [outline, setOutline] = useState<Heading[]>([])
   const [folded, setFolded] = useState(false)
@@ -123,7 +123,7 @@ function Paper() {
     clearTimeout(delay.current)
     delay.current = window.setTimeout(() => setNotice(''), duration)
   }, [])
-  const close = () => setMenu('none')
+  const close = useCallback(() => setMenu('none'), [])
   function toggle(next: Menu) {
     setExtraRule('')
     if (next === 'outline' && reserved) {
@@ -392,11 +392,8 @@ function Paper() {
   }
   function context(e: MouseEvent, item: FileEntry) {
     e.preventDefault()
-    setCtx({
-      item,
-      x: Math.max(8, Math.min(innerWidth - 214, e.clientX)),
-      y: Math.max(8, Math.min(innerHeight - 145, e.clientY)),
-    })
+    e.stopPropagation()
+    setCtx({ item, x: e.clientX, y: e.clientY })
     setMenu('context')
   }
   async function act(command: string, value = '') {
@@ -423,18 +420,13 @@ function Paper() {
         if (library.current?.data.id !== event.id) return
         const here = normalized(active.current.path)
         const changes = new Set(event.paths.map(normalized))
-        const imageChanged =
-          !isHTML(here) &&
-          event.paths.some((p) => /\.(png|svg|gif|jpe?g|avif|webp|bmp)$/i.test(p)) &&
-          Array.from(document.querySelectorAll<HTMLImageElement>('article img[data-local]')).some(
-            (img) => changes.has(normalized(decode(new URL(img.src).pathname.slice(1)))),
-          )
-        if (
-          here &&
-          (changes.has(here) || imageChanged || (event.html && normalized(event.html) === here))
-        ) {
+        if (here && (changes.has(here) || (event.html && normalized(event.html) === here))) {
           if (isHTML(here)) setTrusted(false)
           setVersion((v) => v + 1)
+        } else if (here && !isHTML(here) && event.paths.some((p) => imageExtension.test(p))) {
+          // An image-only save must not re-read the note or reload unrelated images.
+          const article = document.querySelector<HTMLElement>('article.article')
+          if (article) refreshImages(article, changes)
         }
         if (event.paths.some((p) => /\.(md|markdown|mdown|mkd)$/i.test(p)))
           refreshSearch((n) => n + 1)
@@ -537,7 +529,7 @@ function Paper() {
       if (!(e.target as Element)?.closest('[data-popup]')) close()
     }
     const key = (e: KeyboardEvent) => {
-      if (document.querySelector('dialog[open]')) return
+      if (e.isComposing || e.keyCode === 229 || document.querySelector('dialog[open]')) return
       if (e.key === 'Escape') {
         if (menu !== 'none') close()
         else if (narrow.matches) setHidden(true)
@@ -617,6 +609,7 @@ function Paper() {
           act={act}
           toggle={toggle}
           context={context}
+          contextPath={menu === 'context' ? ctx?.item.path : undefined}
         />
       )}
       <main
@@ -730,36 +723,19 @@ function Paper() {
           }}
         />
       )}
-      {menu === 'context' && ctx && (
-        <section data-popup className="popover context" style={{ top: ctx.y, left: ctx.x }}>
-          {ctx.item.children ? (
-            <button
-              onClick={() => {
-                setExtraRule(ctx.item.name)
-                setMenu('filters')
-              }}
-            >
-              <EyeOff />
-              隐藏同名目录…
-            </button>
-          ) : (
-            <>
-              <button onClick={() => act('favorite', ctx.item.path)}>
-                <Star />
-                {reading.favorites.includes(ctx.item.path) ? '取消收藏' : '加入收藏'}
-              </button>
-              {!isHTML(ctx.item.path) && (
-                <button onClick={() => act('typora', ctx.item.path)}>
-                  <ExternalLink />用 Typora 打开
-                </button>
-              )}
-              <button onClick={() => act('reveal', ctx.item.path)}>
-                <FolderSearch />
-                {revealLabel}
-              </button>
-            </>
-          )}
-        </section>
+      {menu === 'context' && ctx && vault && (
+        <FileMenu
+          target={ctx}
+          index={vault.idx}
+          saved={reading.favorites.includes(ctx.item.path)}
+          close={close}
+          retarget={setCtx}
+          hideFolder={(name) => {
+            setExtraRule(name)
+            setMenu('filters')
+          }}
+          act={act}
+        />
       )}
       {notice && (
         <div className="toast" role="status">

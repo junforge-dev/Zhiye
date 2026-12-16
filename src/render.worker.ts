@@ -1,4 +1,5 @@
 import MarkdownIt from 'markdown-it'
+import { installLocalLinks } from './localLinks'
 import tasks from 'markdown-it-task-lists'
 import mark from 'markdown-it-mark'
 import sub from 'markdown-it-sub'
@@ -41,33 +42,7 @@ rules.fence = (tokens, i, opts, env, renderer) => {
   return `<div class="codeframe"><div class="codebar"><span>${escape(lang || 'text')}</span><button class="copy" type="button">复制</button></div>${output}</div>`
 }
 
-// Keep valid CommonMark links intact. Tolerate literal spaces in local Typora paths.
-const validateLink = md.validateLink
-md.validateLink = (url) => /^file:\/\/\/[^/]/i.test(url) || validateLink(url)
-md.helpers = { ...md.helpers }
-const parseDest = md.helpers.parseLinkDestination
-md.helpers.parseLinkDestination = (input, start, max) => {
-  const result = parseDest(input, start, max)
-  // CommonMark treats a backslash before "_" and other punctuation as
-  // an escape. Recover the original drive path before normalizing separators.
-  if (result.ok) {
-    const raw = input[start] === '<'
-      ? input.slice(start + 1, result.pos - 1)
-      : input.slice(start, result.pos)
-    if (/^(?:[a-z]:|\.{1,2})\\/i.test(raw)) result.str = raw.replace(/\\/g, '/')
-  }
-  if (input[start] === '<' || !result.ok || input[result.pos] !== ' ' || input[start - 1] !== '(')
-    return result
-  const match = input
-    .slice(start, Math.min(start + 2048, max))
-    .match(
-      /^([^<>"\n()]+?\.(?:md|markdown|mdown|mkd|html?|avif|webp|gif|jpe?g|svg|bmp|png|tiff?)(?:[#?][^)\n]*)?)\)/i,
-    )
-  if (!match) return result
-  result.str = match[1]
-  result.pos = start + match[1].length
-  return result
-}
+installLocalLinks(md)
 
 const accents: Record<string, string> = {
   note: '笔记',

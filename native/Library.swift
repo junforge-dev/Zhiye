@@ -3,6 +3,9 @@ import Foundation
 
 let noteTypes: Set<String> = ["md", "markdown", "mdown", "mkd", "html", "htm"]
 let documentTypes: Set<String> = ["html", "htm"]
+private let imageTypes: Set<String> = [
+  "png", "apng", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "avif", "ico", "tiff", "tif", "heic", "heif",
+]
 let defaultFilters = ["asset", "assets", "*.assets", "*.asset", "node_modules"]
 let fm = FileManager.default
 
@@ -62,9 +65,21 @@ struct Library {
     return paths
   }
 
-  func resolve(_ path: String, notesOnly: Bool = true) throws -> URL {
+  // The tree never lists dot folders. Only an image request (or its change
+  // notification) may use .assets/.asset, and only as a directory component.
+  static func allowsPath(_ path: String, resource: Bool) -> Bool {
     let parts = path.components(separatedBy: "/")
-    guard !path.contains("\0"), !parts.contains(where: { $0.isEmpty || $0.hasPrefix(".") }) else {
+    guard !path.contains("\0"), let file = parts.last, !file.isEmpty, !file.hasPrefix(".")
+    else { return false }
+    let image = resource && imageTypes.contains((file as NSString).pathExtension.lowercased())
+    return parts.dropLast().allSatisfy { name in
+      if name.hasPrefix(".") { return image && [".assets", ".asset"].contains(name.lowercased()) }
+      return !name.isEmpty
+    }
+  }
+
+  func resolve(_ path: String, notesOnly: Bool = true) throws -> URL {
+    guard Self.allowsPath(path, resource: !notesOnly) else {
       throw ReaderError.message("文件路径不在笔记目录内")
     }
     let url = root.appendingPathComponent(path).standardizedFileURL
@@ -176,7 +191,9 @@ private final class FolderWatcher {
       return
     }
     let path = String(fullName.dropFirst(prefix.count))
-    guard !path.hasPrefix("."), !path.contains("/.") else { return }
+    if path.hasPrefix(".") || path.contains("/.") {
+      guard Library.allowsPath(path, resource: true) else { return }
+    }
     if flags & kFSEventStreamEventFlagItemIsDir != 0 {
       if flags
         & (kFSEventStreamEventFlagItemCreated | kFSEventStreamEventFlagItemRenamed
@@ -189,8 +206,7 @@ private final class FolderWatcher {
     let ext = (path as NSString).pathExtension.lowercased()
     guard
       noteTypes.contains(ext)
-        || ["png", "jpeg", "jpg", "gif", "webp", "bmp", "svg", "avif", "js", "mjs", "css"].contains(
-          ext)
+        || imageTypes.contains(ext) || ["js", "mjs", "css"].contains(ext)
     else { return }
     if paths.count < 1024 { paths.insert(path) } else { needIndex = true }
     // A modified note is read directly. Avoid re-indexing a large vault on every save.

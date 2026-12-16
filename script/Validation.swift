@@ -81,16 +81,18 @@
         let coords = raw as! [Double]
         return CGPoint(x: coords[0], y: coords[1])
       }
-      func mouse(_ type: NSEvent.EventType, _ p: CGPoint) {
+      func mouse(_ type: NSEvent.EventType, _ p: CGPoint, _ flags: NSEvent.ModifierFlags = []) {
         let position = CGPoint(x: p.x, y: window.frame.height - p.y)
         if let event = NSEvent.mouseEvent(
-          with: type, location: position, modifierFlags: [],
+          with: type, location: position, modifierFlags: flags,
           timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-          context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)
+          context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp || type == .rightMouseUp ? 0 : 1)
         {
           switch type {
           case .mouseMoved: web.mouseMoved(with: event)
           case .leftMouseDown: web.mouseDown(with: event)
+          case .rightMouseDown: web.rightMouseDown(with: event)
+          case .rightMouseUp: web.rightMouseUp(with: event)
           case .leftMouseDragged: web.mouseDragged(with: event)
           case .leftMouseUp: web.mouseUp(with: event)
           default: window.sendEvent(event)
@@ -155,6 +157,70 @@
         "!document.querySelector('.brand,aside footer,.pin-title,.settings-menu,.library-menu') && !document.querySelector('aside').innerText.includes('纸页') && document.querySelectorAll('.open-folder').length===1 && document.querySelectorAll('button[aria-label=隐藏目录]').length===1",
         "no redundant commands, app title or settings footer")
       try await nativeWindow("desktop")
+      let otherRow = try await center("[title=\"读书笔记/如何做摘录.md\"]")
+      let articleUnchanged = "document.querySelector('article h1').textContent==='阅读的节奏'"
+      mouse(.rightMouseDown, otherRow)
+      try await pause(80)
+      mouse(.rightMouseUp, otherRow)
+      try await pause(480)
+      try await checkJS("document.querySelector('.context') && " + articleUnchanged,
+        "right mouse release keeps menu open without changing the note")
+      let lowerRow = try await center("[title=\"读书笔记/重读与回忆.md\"]")
+      let outside = CGPoint(x: 70, y: lowerRow.y)
+      mouse(.leftMouseDown, outside)
+      mouse(.leftMouseUp, outside)
+      try await pause()
+      try await checkJS("!document.querySelector('.context') && " + articleUnchanged,
+        "first outside click dismisses without opening the row underneath")
+      mouse(.leftMouseDown, otherRow, .control)
+      try await pause(80)
+      mouse(.leftMouseUp, otherRow, .control)
+      try await pause(420)
+      try await checkJS("document.querySelector('.context') && " + articleUnchanged,
+        "Control-click does not leak through as a primary click")
+      try await capture("wk-context")
+      try await js("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))")
+      try await pause(100)
+      try await checkJS("!document.querySelector('.context')", "Escape dismisses context menu")
+      send("search")
+      try await pause(160)
+      if let input = web.inputContext?.client {
+        let prior = NSRange(location: NSNotFound, length: 0)
+        input.setMarkedText("zhailu", selectedRange: NSRange(location: 6, length: 0), replacementRange: prior)
+        try await pause(180)
+        try await checkJS(
+          "document.activeElement.value==='zhailu' && !document.querySelector('.tree-empty')",
+          "native marked text leaves existing results in place")
+        input.insertText("摘录", replacementRange: prior)
+        try await pause()
+        try await checkJS(
+          "document.activeElement.value==='摘录' && document.querySelectorAll('.tree-row').length===1 && " + articleUnchanged,
+          "native commit filters by Chinese characters without opening a note")
+        try await click(".search button")
+      }
+      try await js("""
+        (()=>{const x=document.querySelector('#query')
+        const change=value=>{
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(x,value)
+          x.dispatchEvent(new InputEvent('input',{bubbles:true,data:value}))
+        }
+        x.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}))
+        change('zhai')
+        x.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:'摘录'}))
+        change('摘录')
+        x.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'Enter',keyCode:229}))
+        })()
+        """)
+      try await pause()
+      try await checkJS(
+        "document.activeElement.id==='query' && document.activeElement.value==='摘录' && document.querySelectorAll('.tree-row').length===1 && " + articleUnchanged,
+        "IME confirmation keeps focus, committed characters and filename results")
+      try await click(".tree-row")
+      try await checkJS(
+        "document.querySelector('#query').value==='摘录' && document.querySelector('article h1')?.textContent==='如何做摘录'",
+        "opening a filename result keeps the query")
+      try await click(".search button")
+      try await clickFile("阅读的节奏.md")
       try await pointerDrag(80)
       try await js(
         "JSON.stringify(['drag', document.querySelector('aside').offsetWidth,window.problems])"
@@ -261,6 +327,9 @@
       try await checkJS(
         "document.querySelector('.reading-panel nav.outline .dock-outline') && !document.querySelector('header .dock-outline, header .pin-title')",
         "pin is inside the floating outline")
+      try await checkJS(
+        "document.querySelector('.dock-outline[aria-pressed=false] svg') && !document.querySelector('.dock-outline').textContent.trim()",
+        "icon-only outline pin has accessible state")
       try await capture("wk-outline-open")
       try await nativeWindow("outline-open")
       try await pointerClick(".aa")
@@ -289,6 +358,9 @@
       try await checkJS(
         "document.querySelector('.reading-spread .inline-outline .here')?.innerText==='阅读的节奏'",
         "pin inside reading area")
+      try await checkJS(
+        "document.querySelector('.dock-outline[aria-pressed=true] svg') && !document.querySelector('.dock-outline').textContent.trim()",
+        "icon-only unpin has accessible state")
       try await capture("wk-docked")
       try await nativeWindow("docked")
       try await click(".outline-list button:nth-child(2)")
@@ -563,6 +635,19 @@
       let asset = testRoot.appendingPathComponent("技术手记/assets/book.svg")
       let spaces = testRoot.appendingPathComponent("技术手记/assets/一 本 书.svg")
       try fm.copyItem(at: asset, to: spaces)
+      let hidden = testRoot.appendingPathComponent(".assets/插图")
+      try fm.createDirectory(at: hidden, withIntermediateDirectories: true)
+      let diagram = hidden.appendingPathComponent("示意图.png")
+      func replaceImage(_ width: Int) throws {
+        let bitmap = NSBitmapImageRep(
+          bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: 30, bitsPerSample: 8,
+          samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+          bytesPerRow: 0, bitsPerPixel: 32)!
+        try bitmap.representation(using: .png, properties: [:])!.write(to: diagram, options: .atomic)
+      }
+      try replaceImage(90)
+      try fm.copyItem(at: asset, to: hidden.appendingPathComponent("插图 #2 (3).svg"))
+      try fm.copyItem(at: asset, to: hidden.appendingPathComponent("_下划线.svg"))
       let absText = """
         # 图片路径
 
@@ -575,16 +660,46 @@
         ![文件](\(asset.absoluteString))
 
         <img src="\(spaces.absoluteString)" alt="HTML">
+
+        ![隐藏附件](../.assets/插图/示意图.png)
+
+        ![图例](../.assets/插图/插图 #2 (3).svg "标题")
+
+        ![下划线](..\\.assets\\插图\\_下划线.svg)
+
+        <img alt="相对路径" src="..\\.assets\\插图\\插图 #2 (3).svg">
         """
       try absText.write(to: paths, atomically: true, encoding: .utf8)
       try await pause(1100)
       try await clickFile("图片路径.md")
-      try await capture("wk-image-paths")
-      try await pause(300)
+      try await js("document.querySelectorAll('article img').forEach(img=>img.loading='eager')")
+      try await pause(500)
       try await js(
         "JSON.stringify(['local images',Array.from(document.querySelectorAll('article img')).map(img=>[img.alt,img.naturalWidth,img.src])])"
       )
+      try await checkJS(
+        "document.querySelectorAll('article img').length===9 && [...document.querySelectorAll('article img')].every(i=>i.naturalWidth>0) && document.querySelector('article img[alt=图例]').title==='标题'",
+        "Typora paths in Markdown and img tags decode with spaces, hash, parentheses and backslashes")
+      try await checkJS("document.querySelector('img[alt=隐藏附件]').naturalWidth===90",
+        "relative PNG from a hidden attachment folder")
       try await capture("wk-image-paths")
+      try await js("window.otherImage=document.querySelector('img[alt=原路径]').src;void 0")
+      try replaceImage(120)
+      try await pause(1400)
+      try await checkJS("document.querySelector('img[alt=隐藏附件]').naturalWidth===120",
+        "externally replaced image in .assets refreshes without editing Markdown")
+      try await checkJS("document.querySelector('img[alt=原路径]').src===otherImage",
+        "image-only update leaves unrelated attachments untouched")
+      try fm.removeItem(at: diagram)
+      try await pause(1300)
+      try await checkJS(
+        "document.querySelector('[data-image-error]')?.textContent.includes('隐藏附件') && document.querySelector('[data-image-error]').title.includes('.assets/插图/示意图.png')",
+        "missing file shows an accessible label and expected relative path")
+      try replaceImage(100)
+      try await pause(1300)
+      try await checkJS(
+        "!document.querySelector('[data-image-error]') && document.querySelector('img[alt=隐藏附件]').naturalWidth===100",
+        "recreated image automatically replaces the placeholder")
       try await click("article img")
       try await js(
         "JSON.stringify(['zoom',document.querySelector('dialog.photo img')?.naturalWidth])")

@@ -31,6 +31,7 @@ import {
 } from 'lucide-react'
 import type { Reading } from './reading'
 import { useBodySearch, type SearchRow } from './search'
+import { useSearchInput } from './useSearchInput'
 import { SidebarGrip } from './Layout'
 import { ancestors, isHTML, normalized, type Index, type FileEntry, type Menu } from './model'
 
@@ -49,6 +50,7 @@ type SideProps = {
   act: (action: string) => void
   toggle: (menu: Menu) => void
   context: (e: MouseEvent, item: FileEntry) => void
+  contextPath?: string
 }
 export function Sidebar({
   idx,
@@ -65,31 +67,31 @@ export function Sidebar({
   open,
   toggle,
   context,
+  contextPath,
 }: SideProps) {
   const [expanded, setExpanded] = useState<Set<string>>(
     () => new Set([...ancestors(active), ...(demo ? ['读书笔记', '技术手记'] : [])]),
   )
-  const [keyword, setKeyword] = useState('')
+  const { field, text: keyword, setText: setKeyword, handlers } = useSearchInput()
   const [view, setView] = useState<'files' | 'favorites' | 'recent'>('files')
   const [body, setBody] = useState(false)
-  const [typing, setTyping] = useState(false)
   const query = keyword.trim()
   const searching = !!query || body
   const flat = searching || view !== 'files'
-  const bodyResults = useBodySearch(id, idx, body && !typing ? query : '', revision)
+  const bodyResults = useBodySearch(id, idx, body ? query : '', revision)
   const favorites = useMemo(() => new Set(reading.favorites), [reading.favorites])
   const resetSearch = () => {
     setKeyword('')
     setBody(false)
     setCursor(-1)
   }
-  const focus = () => document.querySelector<HTMLInputElement>('#query')?.focus()
+  const focus = () => field.current?.focus()
   useEffect(() => {
     const search = (e: Event) => setBody(Boolean((e as CustomEvent).detail))
     document.addEventListener('paper-search', search)
     return () => document.removeEventListener('paper-search', search)
   }, [])
-  const term = useDeferredValue(normalized(keyword.trim()))
+  const term = useDeferredValue(normalized(query))
   const [cursor, setCursor] = useState(-1)
   const tree = useRef<HTMLDivElement>(null)
   const [metrics, setMetrics] = useState({ top: 0, height: 760, unit: 40 })
@@ -180,14 +182,10 @@ export function Sidebar({
       })
     } else {
       open(item.path, item.snippet ? query : undefined)
-      if (keyword && !body) {
-        setKeyword('')
-        ;(document.activeElement as HTMLElement)?.blur()
-      }
     }
   }
   function keys(e: KeyboardEvent) {
-    if (e.nativeEvent.isComposing) return
+    if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
     const fromSearch = e.target instanceof HTMLInputElement
     if (e.key === 'Escape' && (fromSearch || searching)) {
       e.stopPropagation()
@@ -248,7 +246,8 @@ export function Sidebar({
       <Search />
       <input
         id="query"
-        value={keyword}
+        ref={field}
+        {...handlers}
         spellCheck={false}
         autoComplete="off"
         placeholder={body ? '搜索 Markdown 正文' : windows ? '搜索笔记' : '搜索文件名或路径'}
@@ -259,9 +258,6 @@ export function Sidebar({
             : `按文件名或路径搜索  ${shortcut('K')}`
         }
         aria-controls="note-tree"
-        onCompositionStart={() => setTyping(true)}
-        onCompositionEnd={() => setTyping(false)}
-        onChange={(e) => setKeyword(e.target.value)}
         onKeyDown={keys}
       />
       {searching ? (
@@ -443,7 +439,10 @@ export function Sidebar({
                   } as CSSProperties
                 }
                 title={item.path}
-                onClick={() => {
+                data-context={contextPath === item.path || undefined}
+                onClick={(e) => {
+                  // WebKit sends both contextmenu and click for Control-click.
+                  if (contextPath || e.button !== 0 || (!windows && e.ctrlKey)) return
                   setCursor(-1)
                   select(item)
                 }}

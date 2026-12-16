@@ -28,13 +28,21 @@ internal static class LibraryTests
         void Write(string name, string body, Encoding? encoding = null) =>
             File.WriteAllText(Path.Combine(root, name), body, encoding ?? new UTF8Encoding(false));
         string text = "一棵树 · 跨平台笔记";
-        foreach (string folder in new[] { "ASSETS", "书.资产", "中文.assets", ".git", "父目录/子目录" })
+        foreach (string folder in new[] { "ASSETS", "书.资产", "中文.assets", ".git", ".assets/示意图", "父目录/.asset", ".assets/.secret", "父目录/子目录" })
             Directory.CreateDirectory(Path.Combine(root, folder));
         Write("文 稿 #1%.md", text, Encoding.UTF8);
         Write("ASSETS/隐藏.md", text);
         Write("ASSETS/封面.svg", "<svg/>");
         Write("中文.assets/隐藏.html", text);
         Write(".git/隐藏.md", text);
+        Write(".git/photo.png", text);
+        Write(".assets/示意图/插图.png", text);
+        Write("父目录/.asset/test.SVG", text);
+        Write(".assets/hidden.md", text);
+        Write(".assets/site.js", text);
+        Write(".assets/.private.png", text);
+        Write(".assets/.secret/test.png", text);
+        File.SetAttributes(Path.Combine(root, ".assets"), FileAttributes.Hidden);
         Write("书.资产/第二篇.HTML", text, Encoding.BigEndianUnicode);
         Write("父目录/子目录/书签.mkd", text, Encoding.Unicode);
         Write("中文.markdown", text, Encoding.GetEncoding(54936));
@@ -55,7 +63,13 @@ internal static class LibraryTests
             "UTF-16 big/little endian and nested files");
         Check(library.Read("中文.markdown") == text, "GB18030");
         Check(library.Bytes("ASSETS/封面.svg", 100, false).Length == 6, "images from filtered folder");
-        foreach (string invalid in new[] { "../outside.md", @"..\outside.md", ".git/隐藏.md", "隐藏.md",
+        Check(library.Bytes(".assets/示意图/插图.png", 100, false).Length > 0 &&
+            library.Bytes("父目录/.asset/test.SVG", 100, false).Length > 0 &&
+            !library.List(Array.Empty<string>()).Contains(".assets/hidden.md"), "images from hidden attachment folders");
+        foreach (string invalid in new[] { ".assets/hidden.md", ".assets/site.js", ".assets/.secret/test.png",
+            ".assets/.private.png", ".git/photo.png", ".assets/../ASSETS/封面.svg", "./ASSETS/封面.svg" })
+            Check(Blocked(() => library.Bytes(invalid, 100, false)), "reject resource " + invalid);
+        foreach (string invalid in new[] { ".assets/hidden.md", "../outside.md", @"..\outside.md", ".git/隐藏.md", "隐藏.md",
             "杂项.txt", @"C:\文 稿 #1%.md", "文 稿 #1%.md:extra.md", "NUL.md", "//file.md" })
             Check(Blocked(() => library.Read(invalid)), "reject " + invalid);
         using (var large = File.Create(Path.Combine(root, "大文件.md"))) large.SetLength(16 * 1024 * 1024 + 1);
