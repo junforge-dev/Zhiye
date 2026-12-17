@@ -3,7 +3,7 @@
 <p align="center">在 Windows 和 Mac 上阅读本地 Markdown 笔记和 HTML 网页。沿用原来的文件夹，保留你喜欢的编辑器。</p>
 <p align="center">
   <a href="https://junforge-dev.github.io/Zhiye/"><strong>项目主页</strong></a> ·
-  <a href="https://github.com/junforge-dev/Zhiye/releases/download/v1.5.1/Zhiye-1.5.1-Windows-Setup.exe"><strong>下载 Windows 版</strong></a> ·
+  <a href="https://github.com/junforge-dev/Zhiye/releases/download/v1.6.0/Zhiye-1.6.0-Windows-Setup.exe"><strong>下载 Windows 版</strong></a> ·
   <a href="https://github.com/junforge-dev/Zhiye/releases/download/v1.5.1/Zhiye-1.5.1-macOS-arm64.dmg"><strong>下载 Mac 版</strong></a> ·
   <a href="https://github.com/junforge-dev/Zhiye/releases">版本记录</a> ·
   <a href="https://github.com/junforge-dev/Zhiye/issues">反馈问题</a>
@@ -13,27 +13,29 @@
 
 ## 下载与安装
 
-| 纸页 1.5.1 | 系统要求 | 安装方法 |
+| 安装包 | 系统要求 | 安装方法 |
 | --- | --- | --- |
-| **[Windows 安装版 · EXE](https://github.com/junforge-dev/Zhiye/releases/download/v1.5.1/Zhiye-1.5.1-Windows-Setup.exe)** | Windows 10 22H2 / 11 | 双击安装到当前用户，从开始菜单打开「纸页」 |
-| **[Windows 免安装版 · ZIP](https://github.com/junforge-dev/Zhiye/releases/download/v1.5.1/Zhiye-1.5.1-Windows-Portable.zip)** | Windows 10 22H2 / 11 | 完整解压后打开 `Zhiye.exe`，保留一起解压的文件和目录 |
-| **[Mac 版 · DMG](https://github.com/junforge-dev/Zhiye/releases/download/v1.5.1/Zhiye-1.5.1-macOS-arm64.dmg)** | Apple 芯片，macOS 14 及以上 | 打开磁盘映像，将「纸页」拖进「应用程序」 |
+| **[Windows 安装版 1.6.0 · EXE](https://github.com/junforge-dev/Zhiye/releases/download/v1.6.0/Zhiye-1.6.0-Windows-Setup.exe)** | Windows 10 22H2 / 11 | 双击安装到当前用户，从开始菜单打开「纸页」 |
+| **[Windows 免安装版 1.6.0 · ZIP](https://github.com/junforge-dev/Zhiye/releases/download/v1.6.0/Zhiye-1.6.0-Windows-Portable.zip)** | Windows 10 22H2 / 11 | 完整解压后打开 `Zhiye.exe`，保留一起解压的文件和目录 |
+| **[Mac 版 1.5.1 · DMG](https://github.com/junforge-dev/Zhiye/releases/download/v1.5.1/Zhiye-1.5.1-macOS-arm64.dmg)** | Apple 芯片，macOS 14 及以上 | 打开磁盘映像，将「纸页」拖进「应用程序」 |
 
 首次启动会打开示例笔记。按 **Ctrl+O** 或 **⌘ O** 选择你的笔记文件夹，按 **Ctrl+K** 或 **⌘ K** 搜索文件名和路径。纸页仅读取原文件，无需导入、注册或搭建服务。编辑时可从工具栏用 Typora 打开 Markdown 文件，也可以交给 AI 或其他编辑器修改。
 
-Windows 安装包和免安装包都兼容 x64 和 ARM64，无需另选处理器型号。已在 Windows x64 和 Windows 11 ARM64 上[验证安装、启动、阅读和卸载](https://github.com/junforge-dev/Zhiye/actions/runs/49701278140)。Windows 11 24H2 及以上的 ARM 电脑可原生运行。
+**Windows 全屏阅读**　按 **F11** 或点右上角的全屏图标，Markdown 和 HTML 笔记都会铺满当前显示器。再按 **F11** 或 **Esc** 退出，恢复原窗口，原先最大化的窗口仍会最大化。有菜单、页内查找或图片预览时，**Esc** 优先收起当前浮层。
 
-Windows 使用 .NET Framework 4.8 或更高版本和 Microsoft Edge WebView2。若提示缺少 WebView2，请从[微软官方下载页](https://developer.microsoft.com/microsoft-edge/webview2/#download-section)安装 Evergreen 运行时。安装版和免安装版共用 `%LOCALAPPDATA%\Zhiye` 下的偏好、示例副本和 WebView2 数据，卸载后保留。Mac 使用系统 WebKit。
+Windows 安装包和免安装包都兼容 x64 和 ARM64，无需另选处理器型号。已在 Windows x64 和 Windows 11 ARM64 上[验证安装、全屏、还原、阅读和卸载](https://github.com/junforge-dev/Zhiye/actions/runs/49960843208)。Windows 11 24H2 及以上的 ARM 电脑可原生运行。
+
+Windows 使用 .NET Framework 4.8 或更高版本和 Microsoft Edge WebView2。按 <kbd>F11</kbd> 或点右上角图标进入全屏，再按 <kbd>F11</kbd> 或 <kbd>Esc</kbd> 退出。若提示缺少 WebView2，请从[微软官方下载页](https://developer.microsoft.com/microsoft-edge/webview2/#download-section)安装 Evergreen 运行时。安装版和免安装版共用 `%LOCALAPPDATA%\Zhiye` 下的偏好、示例副本和 WebView2 数据，卸载后保留。Mac 使用系统 WebKit。
 
 <details>
 <summary>核对下载来源与 SHA-256</summary>
 
-Windows 包未做发布者签名，Mac 包为临时签名、未经 Apple 公证。系统可能提示无法识别开发者。请从本仓库的 [Releases](https://github.com/junforge-dev/Zhiye/releases/latest) 下载，在下载目录运行对应命令，逐字核对 [SHA256SUMS.txt](https://github.com/junforge-dev/Zhiye/releases/download/v1.5.1/SHA256SUMS.txt) 中同名文件的哈希值。来源不明或校验失败时请勿打开。
+Windows 包未做发布者签名，Mac 包为临时签名、未经 Apple 公证。系统可能提示无法识别开发者。请从本仓库的 [Releases](https://github.com/junforge-dev/Zhiye/releases/latest) 下载，在下载目录运行对应命令，逐字核对 [SHA256SUMS.txt](https://github.com/junforge-dev/Zhiye/releases/download/v1.6.0/SHA256SUMS.txt) 中同名文件的哈希值。来源不明或校验失败时请勿打开。
 
 Windows PowerShell
 
 ```powershell
-Get-FileHash .\Zhiye-1.5.1-Windows-* -Algorithm SHA256 | Format-List Path, Hash
+Get-FileHash .\Zhiye-1.6.0-Windows-* -Algorithm SHA256 | Format-List Path, Hash
 ```
 
 Mac 终端
@@ -107,6 +109,7 @@ Windows 版可直接点右上角的图钉固定标题栏。笔记和图片建议
 | 操作 | Windows | Mac |
 | --- | --- | --- |
 | 打开笔记文件夹 | Ctrl+O | ⌘ O |
+| 进入或退出全屏 | F11，退出也可以按 Esc | ⌃ ⌘ F |
 | 全量刷新 | Ctrl+R 或 F5 | ⌘ R |
 | 搜索文件名或路径 | Ctrl+K | ⌘ K |
 | 搜索 Markdown 正文 | Ctrl+Shift+F | ⇧ ⌘ F |
