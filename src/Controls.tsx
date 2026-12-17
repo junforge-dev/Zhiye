@@ -12,6 +12,8 @@ import {
   Minus,
   Plus,
   RotateCcw,
+  Maximize,
+  Minimize,
   ShieldCheck,
   ShieldAlert,
   ListFilter,
@@ -35,6 +37,7 @@ export function Toolbar({
   heading,
   hasHeadings,
   fixed,
+  fullScreen,
   barHeight,
   docked,
   reserved,
@@ -52,6 +55,7 @@ export function Toolbar({
   heading?: Heading
   hasHeadings: boolean
   fixed: boolean
+  fullScreen: boolean
   barHeight: number
   docked: boolean
   reserved: boolean
@@ -241,6 +245,18 @@ export function Toolbar({
           aria-label={fixed ? '取消固定标题栏' : '固定标题栏'}
         >
           <Pin fill={fixed ? 'currentColor' : 'none'} />
+        </button>
+      )}
+      {windows && (
+        <button
+          className="full-screen"
+          aria-pressed={fullScreen}
+          aria-label={fullScreen ? '退出全屏' : '进入全屏'}
+          aria-keyshortcuts="F11"
+          title={fullScreen ? '退出全屏  Esc / F11' : '进入全屏  F11'}
+          onClick={() => act('fullScreen')}
+        >
+          {fullScreen ? <Minimize /> : <Maximize />}
         </button>
       )}
     </header>

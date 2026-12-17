@@ -78,6 +78,7 @@ function Paper() {
     window.paperChrome || { leading: 0, height: windows ? 56 : 52 },
   )
   const [failure, setFailure] = useState('')
+  const [fullScreen, setFullScreen] = useState(false)
   const [hidden, setHidden] = useState(narrow.matches)
   const [night, setNight] = useState(dark.matches)
   const [menu, setMenu] = useState<Menu>('none')
@@ -307,6 +308,7 @@ function Paper() {
         library.current = next
         const current = active.current.path
         if (!previous) {
+          if (windows) setFullScreen(!!data.fullScreen)
           setStyle({ ...initialStyle, ...data.style })
           setLayout({ ...initialLayout, ...data.layout })
         }
@@ -398,6 +400,19 @@ function Paper() {
   }
   async function act(command: string, value = '') {
     try {
+      if (windows && command === 'fullScreenChanged') {
+        setFullScreen(value === 'true')
+        return
+      }
+      if (windows && command === 'frameEscape') {
+        if (document.activeElement instanceof HTMLIFrameElement && !document.querySelector('dialog[open]'))
+          escape()
+        return
+      }
+      if (windows && (command === 'fullScreen' || command === 'exitFullScreen')) {
+        await native('fullScreen', { enabled: command === 'fullScreen' && !fullScreen })
+        return
+      }
       if (command === 'chrome') {
         setChrome(JSON.parse(value))
         return
@@ -521,6 +536,11 @@ function Paper() {
       notify(message(error))
     }
   }
+  function escape() {
+    if (menu !== 'none') close()
+    else if (narrow.matches && !hidden) setHidden(true)
+    else if (windows && fullScreen) void act('exitFullScreen')
+  }
   useLayoutEffect(() => {
     window.paperEvent = (cmd, value) => {
       void act(cmd, value)
@@ -531,8 +551,14 @@ function Paper() {
     const key = (e: KeyboardEvent) => {
       if (e.isComposing || e.keyCode === 229 || document.querySelector('dialog[open]')) return
       if (e.key === 'Escape') {
-        if (menu !== 'none') close()
-        else if (narrow.matches) setHidden(true)
+        if (!e.defaultPrevented && !e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey)
+          escape()
+        return
+      }
+      if (windows && e.key === 'F11' && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        e.preventDefault()
+        if (!e.repeat) void act('fullScreen')
+        return
       }
       if (
         windows &&
@@ -627,6 +653,7 @@ function Paper() {
           heading={outline[0]}
           hasHeadings={!!outline.length}
           fixed={layout.fixedTitle}
+          fullScreen={fullScreen}
           barHeight={chrome.height}
           docked={docked}
           reserved={reserved}

@@ -63,6 +63,58 @@ internal static class ReaderTests
                 JsonConvert.SerializeObject(new { type, key, code, modifiers }));
     }
 
+    private const string Full = "document.querySelector('.full-screen')?.getAttribute('aria-pressed')==='true'";
+    private const string Windowed = "document.querySelector('.full-screen')?.getAttribute('aria-pressed')==='false'";
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetFocus();
+    [DllImport("user32.dll")]
+    private static extern bool IsChild(IntPtr parent, IntPtr child);
+
+    // Exercise the WebView accelerator callback with a focused sandboxed HTML
+    // document. Raw DevTools events alone only exercise the outer DOM handler.
+    private static async Task FocusedKey(Keys key)
+    {
+        var target = GetFocus();
+        Check(target != IntPtr.Zero && (target == window.View.Handle || IsChild(window.View.Handle, target)),
+            $"WebView has focus for {key}");
+        int flags = key == Keys.F11 ? 0x00570001 : 0x00010001;
+        Check(PostMessage(target, 0x100, (IntPtr)(int)key, (IntPtr)flags) &&
+              PostMessage(target, 0x101, (IntPtr)(int)key, (IntPtr)(flags | unchecked((int)0xc0000000))),
+              $"send {key} only to focused WebView");
+        await Task.Delay(260);
+    }
+
+    private static async Task FullScreenReading()
+    {
+        var frame = window.Bounds;
+        var screen = Screen.FromControl(window).Bounds;
+        await JS("window.sameArticle = document.querySelector('article'); document.querySelector('.full-screen').click()");
+        await Until(Full, "full-screen icon enters");
+        Check(window.FormBorderStyle == FormBorderStyle.None && window.Bounds == screen && !window.TopMost,
+            "borderless on current monitor");
+        await JS("document.querySelector('.aa').click()");
+        await Until("document.querySelector('.style-panel')", "open typography in full screen");
+        await Key("Escape", "Escape");
+        await Until(Full + " && document.querySelector('.aa').getAttribute('aria-expanded')==='false'",
+            "Esc dismisses typography before full screen");
+        await Key("f", "KeyF", 2);
+        await Until("document.activeElement?.id==='find'", "find in full screen");
+        await Key("Escape", "Escape");
+        await Until(Full + " && !document.querySelector('#find')", "Esc dismisses find first");
+        await JS("document.querySelector('article img').click()");
+        await Until("document.querySelector('dialog[open]')", "preview a picture in full screen");
+        await Key("Escape", "Escape");
+        await Until(Full + " && !document.querySelector('dialog[open]')", "Esc dismisses picture first");
+        await Key("Escape", "Escape");
+        await Until(Windowed, "Esc exits from reading");
+        Check(window.Bounds == frame && window.FormBorderStyle == FormBorderStyle.Sizable, "reader frame restored");
+        await Key("F11", "F11");
+        await Until(Full, "reader F11 enters");
+        await JS("document.querySelector('.full-screen').click()");
+        await Until(Windowed + " && window.sameArticle===document.querySelector('article')", "icon exits without reloading the article");
+    }
+
     private static async Task ClickRow(string path, string button)
     {
         var bounds = JObject.Parse(await JS("""
@@ -174,6 +226,7 @@ internal static class ReaderTests
         await Until("!document.querySelector('[data-image-error]') && document.images[3].naturalWidth===100",
             "restored file replaces placeholder without reloading the note");
         await Until("document.querySelector('#files kbd')?.innerText==='Ctrl+K' && document.querySelector('.pin-title')", "Windows controls");
+        await FullScreenReading();
         await Key("F5", "F5");
         await Until("document.body.innerText.includes('已刷新')", "F5 refresh");
         await Key("k", "KeyK", 2);
@@ -218,6 +271,18 @@ internal static class ReaderTests
         Check(responses.Exists(s => s.EndsWith("/.assets/插图/网页.svg")), "HTML image served from .assets");
         Check(await Find("StaticPreview"), "HTML find and script disabled");
         await Shot("html");
+        window.Activate();
+        window.View.Focus();
+        await JS("window.originalFrame=document.querySelector('iframe');originalFrame.focus()");
+        await Until("document.activeElement===originalFrame", "sandboxed HTML note has focus");
+        await FocusedKey(Keys.F11);
+        await Until(Full, "F11 in sandboxed HTML");
+        await FocusedKey(Keys.F11);
+        await Until(Windowed, "second F11 in sandboxed HTML");
+        await FocusedKey(Keys.F11);
+        await Until(Full, "HTML re-enters full screen");
+        await FocusedKey(Keys.Escape);
+        await Until(Windowed + " && originalFrame===document.querySelector('iframe')", "Esc keeps HTML loaded");
         await JS("document.querySelector('.interactive').click()");
         await Until("document.querySelector('dialog[open] .default')", "script consent dialog");
         await JS("document.querySelector('dialog .default').click()");

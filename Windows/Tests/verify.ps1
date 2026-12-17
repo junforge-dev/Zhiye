@@ -36,6 +36,7 @@ public static class ReaderMachine {
     public static extern bool IsWow64Process2(IntPtr process, out ushort machine, out ushort host);
 }
 '@
+Add-Type -Path (Join-Path $PSScriptRoot 'WindowChecks.cs')
 $prefs = Join-Path $env:LOCALAPPDATA 'Zhiye/preferences.json'
 function Test-ZhiyePackage([string] $folder) {
   foreach ($file in @('Zhiye.exe', 'Zhiye.exe.config','examples\读书笔记\阅读的节奏.md',
@@ -80,6 +81,7 @@ function Test-ZhiyePackage([string] $folder) {
       throw "Expected native $expected, loaded $($loader.FileName)"
     }
     Write-Host "PASS native WebView2 loader $expected"
+    [WindowChecks]::Run($app)
     Write-Host "PASS launched packaged reader and WebView2 from $folder"
   } finally {
     if (!$app.HasExited) {

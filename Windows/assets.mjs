@@ -23,6 +23,8 @@ fs.cpSync('examples', path.join(target, 'examples'), {
 })
 const guide = path.join(target, 'examples', '使用说明.md')
 const body = fs.readFileSync(guide, 'utf8')
+  .replace('## 调整阅读布局', '## 调整阅读布局\n\n- **全屏**　按 **F11** 或点右上角的全屏图标，铺满当前显示器。再按 **F11** 或按 **Esc** 退出，恢复原先的窗口。')
+  .replace('| ⌘ O |', '| F11 / Esc | 切换全屏 / 退出全屏 |\n| ⌘ O |')
   .replace('在菜单“显示 → 固定标题栏”中切换', '点阅读区右上角的图钉切换')
   .replaceAll('⇧ ⌘ T', 'Ctrl+Shift+T')
   .replaceAll('⇧ ⌘ F', 'Ctrl+Shift+F')

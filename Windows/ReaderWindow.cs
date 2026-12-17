@@ -14,7 +14,7 @@ using Newtonsoft.Json.Linq;
 [assembly: InternalsVisibleTo("Zhiye.Tests")]
 namespace Zhiye;
 
-internal sealed class ReaderWindow : Form
+internal sealed partial class ReaderWindow : Form
 {
     internal readonly WebView2 View = new() { Dock = DockStyle.Fill, AllowExternalDrop = false };
     private readonly string data;
@@ -93,6 +93,8 @@ internal sealed class ReaderWindow : Form
         resources = new Resources(Browser, () => library, Send);
         Browser.WebMessageReceived += Message;
         View.KeyDown += Shortcut;
+        View.KeyUp += WebKeyUp;
+        View.LostFocus += (_, _) => webF11Down = false;
         Browser.Navigate(Resources.Index);
     }
 
@@ -129,6 +131,17 @@ internal sealed class ReaderWindow : Form
     private void Shortcut(object? sender, KeyEventArgs e)
     {
         // WebView2 also routes accelerators here when the HTML frame has focus.
+        if (e.KeyData == Keys.F11)
+        {
+            e.Handled = true;
+            if (!webF11Down) Queue(() => SetFullScreen(!FullScreen));
+            webF11Down = true;
+            return;
+        }
+        // Escape belongs to the focused editor or popup first. A sandboxed
+        // HTML frame cannot bubble a key event to the trusted reader page.
+        if (e.KeyData == Keys.Escape && FullScreen && NoteLibrary.IsHtml(resources.Selected))
+            Queue(() => Send("frameEscape"));
         string? command = e.KeyData switch
         {
             Keys.Control | Keys.O => "choose",
@@ -193,7 +206,7 @@ internal sealed class ReaderWindow : Form
         return new
         {
             id = folder.Id, root = folder.Root.Replace('\\', '/'), name = folder.Name,
-            demo = folder.Demo, files, filters, last, reading = await readingStore.Load(folder), layout = settings.Layout, style = settings.Style, error
+            demo = folder.Demo, files, filters, last, fullScreen = FullScreen, reading = await readingStore.Load(folder), layout = settings.Layout, style = settings.Style, error
         };
     }
 
@@ -253,6 +266,9 @@ internal sealed class ReaderWindow : Form
         {
             case "appearance": ApplyAppearance((string?)message["theme"]); return true;
             case "scan": return await Scan(folder);
+            case "fullScreen":
+                SetFullScreen((bool?)message["enabled"] == true);
+                return FullScreen;
             case "writeReading":
                 if ((bool?)message["forgetLast"] == true) { settings.Last = ""; settings.Save(data); }
                 return await readingStore.Save(folder, (string?)message["state"] ?? "");

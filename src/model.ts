@@ -34,6 +34,7 @@ export interface Library {
   name: string
   root: string
   demo: boolean
+  fullScreen?: boolean
   files: string[]
   filters: string[]
   layout?: Partial<Layout>
