@@ -58,9 +58,11 @@ internal static class ReaderTests
 
     private static async Task Key(string key, string code, int modifiers = 0)
     {
+        // Chromium's native <dialog> cancel action also needs VK_ESCAPE.
+        int windowsVirtualKeyCode = key switch { "Escape" => 27, "F11" => 122, _ => 0 };
         foreach (var type in new[] { "keyDown", "keyUp" })
             await Web.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent",
-                JsonConvert.SerializeObject(new { type, key, code, modifiers }));
+                JsonConvert.SerializeObject(new { type, key, code, modifiers, windowsVirtualKeyCode }));
     }
 
     private const string Full = "document.querySelector('.full-screen')?.getAttribute('aria-pressed')==='true'";
