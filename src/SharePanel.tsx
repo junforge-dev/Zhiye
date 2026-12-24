@@ -11,13 +11,11 @@ import {
   QrCode,
   RefreshCw,
   Settings2,
-  ShieldCheck,
   Trash2,
   X,
 } from 'lucide-react'
 import { native, isHTML } from './model'
 import { scrub, snapshot, type Snapshot, type Source } from './sharePage'
-import { SharePreview } from './SharePreview'
 import './share.css'
 
 type Entry = {
@@ -29,7 +27,7 @@ type Entry = {
   expiresAt?: string
   days?: number
 }
-type Mode = 'note' | 'settings' | 'list' | 'preview' | 'qr' | 'revoke' | 'clear'
+type Mode = 'note' | 'settings' | 'list' | 'qr' | 'revoke' | 'clear'
 const until = (link: Entry) =>
   link.expiresAt ? new Date(link.expiresAt).toLocaleDateString('zh-CN') + ' 到期' : '长期有效'
 
@@ -58,6 +56,7 @@ export function SharePanel({ source, close }: { source: Source; close: () => voi
   const [problem, setProblem] = useState('')
   const [notice, setNotice] = useState('')
   const [ready, setReady] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
   const [revision, reload] = useState(0)
   const call = <T,>(op: string, fields: Record<string, unknown> = {}) =>
     native<T>('share', { id, path, base, op, ...fields })
@@ -107,9 +106,7 @@ export function SharePanel({ source, close }: { source: Source; close: () => voi
     let stopped = false,
       ticket = ''
     const release = () => void call('release', { ticket }).catch(() => {})
-    setInteractive(false)
-    setPage(undefined)
-    setProblem('')
+    // Keep the form mounted until the replacement snapshot is complete.
     void snapshot(source)
       .then((next) => {
         ticket = next.ticket
@@ -117,6 +114,8 @@ export function SharePanel({ source, close }: { source: Source; close: () => voi
           release()
           return
         }
+        setProblem('')
+        if (!next.rich) setInteractive(false)
         setPage(next)
         setTitle((existing) => existing || next.title)
       })
@@ -124,11 +123,20 @@ export function SharePanel({ source, close }: { source: Source; close: () => voi
         if (!stopped)
           setProblem(err instanceof Error ? err.message : '无法准备这一篇，请检查笔记文件。')
       })
+      .finally(() => {
+        if (!stopped) setRefreshing(false)
+      })
     return () => {
       stopped = true
       if (ticket) release()
     }
   }, [revision])
+
+  function refresh() {
+    if (busy || refreshing) return
+    setRefreshing(true)
+    reload((x) => x + 1)
+  }
 
   const settings = () => {
     setAddress(base)
@@ -157,7 +165,7 @@ export function SharePanel({ source, close }: { source: Source; close: () => voi
     })
   }
   function publish() {
-    if (!page || !selected?.html) return
+    if (refreshing || problem || !page || !selected?.html) return
     void run(link ? '正在更新' : '正在创建', async () => {
       if (scrub(title) !== title) throw new Error('标题中含有本地路径，请修改。')
       if (interactive && page.demos > 24) throw new Error('一篇最多分享 24 段交互演示。')
@@ -240,7 +248,6 @@ export function SharePanel({ source, close }: { source: Source; close: () => voi
     note: '分享为网页',
     settings: '分享设置',
     list: '已分享的网页',
-    preview: '分享内容预览',
     revoke: '撤销分享',
     qr: '扫码阅读',
   }[mode]
@@ -307,135 +314,129 @@ export function SharePanel({ source, close }: { source: Source; close: () => voi
               </div>
             </div>
           )}
-          {page ? (
-            <>
-              <label className="pub-title">
-                网页标题
-                <input
-                  aria-label="网页标题"
-                  value={title}
-                  maxLength={120}
+          <label className="pub-title">
+            网页标题
+            <input
+              aria-label="网页标题"
+              value={title}
+              maxLength={120}
+              disabled={!!busy}
+              onChange={(e) => setTitle(e.target.value)}
+            />
+          </label>
+          <div className="pub-row">
+            <span>有效期</span>
+            <div className="pub-days" role="group" aria-label="从发布时起的有效期">
+              {[1, 7, 30, 0].map((d) => (
+                <button
+                  key={d}
                   disabled={!!busy}
-                  onChange={(e) => setTitle(e.target.value)}
-                />
-              </label>
-              <div className="pub-row">
-                <span>有效期</span>
-                <div className="pub-days" role="group" aria-label="从发布时起的有效期">
-                  {[1, 7, 30, 0].map((d) => (
-                    <button
-                      key={d}
-                      disabled={!!busy}
-                      aria-pressed={days === d}
-                      onClick={() => setDays(d)}
-                    >
-                      {d ? d + ' 天' : '长期'}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <label className="pub-row">
-                <span>访问密码</span>
-                <input
-                  aria-label="访问密码"
-                  autoComplete="new-password"
-                  type="password"
-                  value={password}
-                  disabled={remove || !!busy}
-                  maxLength={128}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder={link?.hasPassword ? '留空保留原密码' : '可选，留空则持链接可见'}
-                />
-              </label>
-              {link?.hasPassword && (
-                <label className="pub-remove">
-                  <input
-                    type="checkbox"
-                    checked={remove}
-                    disabled={!!busy}
-                    onChange={(e) => {
-                      setRemove(e.target.checked)
-                      setPassword('')
-                    }}
-                  />
-                  更新时移除原密码
-                </label>
-              )}
-              {page.rich && (
-                <div className="pub-choice">
-                  <label>
-                    <input
-                      type="checkbox"
-                      className="pub-interactive"
-                      checked={interactive}
-                      disabled={!!busy}
-                      onChange={(e) => {
-                        setInteractive(e.target.checked)
-                        setNotice('')
-                        setError('')
-                      }}
-                    />
-                    {isHTML(path) ? '保留网页交互' : '包含内嵌交互演示'}
-                    <small>{isHTML(path) ? '独立 HTML' : page.demos + ' 段'}</small>
-                  </label>
-                  {interactive ? (
-                    <p className="pub-alert">
-                      将分享{standalone ? '整页' : '演示'}
-                      源码，可能包含隐藏数据。外部脚本、联网和其他本地文件不可用。
-                    </p>
-                  ) : (
-                    <p>
-                      {page.html ? '默认只分享静态内容。' : '本篇只有交互内容，勾选后才能发布。'}
-                      {link && '更新将移除原网页中的交互。'}
-                    </p>
-                  )}
-                </div>
-              )}
-              <div className="pub-scope">
-                <div>
-                  <button disabled={!!busy || !selected?.html} onClick={() => go('preview')}>
-                    <ShieldCheck />
-                    {interactive ? '预览内容' : '预览本篇'}
-                    {!standalone && ' · ' + page.count + ' 张图片'}
-                    <ChevronRight />
-                  </button>
-                  <button
-                    title="重新读取本地文件"
-                    aria-label="重新读取本地文件"
-                    disabled={!!busy}
-                    onClick={() => {
-                      setNotice('')
-                      reload((x) => x + 1)
-                    }}
-                  >
-                    <RefreshCw />
-                  </button>
-                </div>
-                {!standalone && (
-                  <p>
-                    {page.formulas > 0 && page.formulas + ' 个公式 · '}
-                    {page.charts > 0 && page.charts + ' 张图表 · '}
-                    批注和复习数据留在本机。
-                  </p>
-                )}
-                {!standalone && page.missing > 0 && (
-                  <p className="pub-alert">
-                    有 {page.missing} 处图片无法分享。请检查缺图、外部地址、格式或大小，单张限 8
-                    MB。
-                  </p>
-                )}
-                {((!standalone && (isHTML(path) || page.removed)) || page.redacted) && (
-                  <p>已简化或略去部分内容。</p>
-                )}
-              </div>
-            </>
-          ) : (
-            <div className="pub-scope">{problem || '正在本机准备预览…'}</div>
+                  aria-pressed={days === d}
+                  onClick={() => setDays(d)}
+                >
+                  {d ? d + ' 天' : '长期'}
+                </button>
+              ))}
+            </div>
+          </div>
+          <label className="pub-row">
+            <span>访问密码</span>
+            <input
+              aria-label="访问密码"
+              autoComplete="new-password"
+              type="password"
+              value={password}
+              disabled={remove || !!busy}
+              maxLength={128}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder={link?.hasPassword ? '留空保留原密码' : '可选，留空则持链接可见'}
+            />
+          </label>
+          {link?.hasPassword && (
+            <label className="pub-remove">
+              <input
+                type="checkbox"
+                checked={remove}
+                disabled={!!busy}
+                onChange={(e) => {
+                  setRemove(e.target.checked)
+                  setPassword('')
+                }}
+              />
+              更新时移除原密码
+            </label>
           )}
-          <p className="pub-destination">
-            发布到 {base}
-            {link ? ' · 更新会重算有效期' : ''}
-          </p>
+          {page?.rich && (
+            <div className="pub-choice">
+              <label>
+                <input
+                  type="checkbox"
+                  className="pub-interactive"
+                  checked={interactive}
+                  disabled={!!busy}
+                  onChange={(e) => {
+                    setInteractive(e.target.checked)
+                    setNotice('')
+                    setError('')
+                  }}
+                />
+                {isHTML(path) ? '保留网页交互' : '包含内嵌交互演示'}
+                <small>{isHTML(path) ? '独立 HTML' : page.demos + ' 段'}</small>
+              </label>
+              {interactive ? (
+                <p className="pub-alert">
+                  将发送{standalone ? '整页' : '演示'}
+                  内容，可能包含隐藏数据。
+                </p>
+              ) : (
+                (!page.html || link) && (
+                  <p>
+                    {!page.html && '勾选后才能发布。'}
+                    {link && '更新将移除原网页中的交互。'}
+                  </p>
+                )
+              )}
+            </div>
+          )}
+          <div className="pub-scope">
+            <div>
+              <span className="truncate" title={base}>
+                {!page
+                  ? problem
+                    ? '未能读取本篇'
+                    : '正在读取…'
+                  : [
+                      !standalone && page.count ? page.count + ' 张图片' : '',
+                      base.replace(/^https?:\/\//, ''),
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+              </span>
+              <button
+                title="重新读取本地文件"
+                aria-label="重新读取本地文件"
+                aria-busy={refreshing}
+                aria-disabled={refreshing}
+                disabled={!!busy || (!page && !problem)}
+                onClick={refresh}
+              >
+                <RefreshCw />
+                重读
+              </button>
+            </div>
+            {problem && (
+              <p className="pub-alert" role="alert">
+                {problem} 请重新读取。
+              </p>
+            )}
+            {!problem && !standalone && !!page?.missing && (
+              <p className="pub-alert">
+                有 {page.missing} 处图片未包含，请检查文件位置、格式或大小（单张限 8 MB）。
+              </p>
+            )}
+            {page?.redacted && <p>已隐藏本地路径。</p>}
+            {!standalone && page?.removed && <p>已略去不支持的内容。</p>}
+          </div>
           <div className="pub-footer">
             <button className="pub-list" disabled={!!busy || !ready} onClick={list}>
               已分享
@@ -443,7 +444,10 @@ export function SharePanel({ source, close }: { source: Source; close: () => voi
             </button>
             <button
               className="pub-primary"
-              disabled={!!busy || !ready || !selected?.html || !title.trim()}
+              aria-busy={refreshing}
+              disabled={
+                !!busy || !ready || refreshing || !!problem || !selected?.html || !title.trim()
+              }
               onClick={publish}
             >
               {link ? '更新原链接' : '创建链接'}
@@ -502,7 +506,6 @@ export function SharePanel({ source, close }: { source: Source; close: () => voi
           </div>
         </>
       )}
-      {mode === 'preview' && selected && <SharePreview preview={selected.preview} title={title} />}
       {mode === 'list' && (
         <div className="pub-entries">
           {!entries.length && <p>这个服务下还没有分享。</p>}

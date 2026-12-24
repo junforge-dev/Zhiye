@@ -1,3 +1,4 @@
+import { shareVector } from './shareVector.mjs'
 import { diagramSource } from './diagramSyntax'
 import Renderer from './render.worker?worker&inline'
 import { isHTML, localLink, native, type RenderResult } from './model'
@@ -5,13 +6,10 @@ import { localImageSource } from './localLinks'
 
 export type Source = { id: string; path: string; root: string }
 export type Snapshot = {
-  rich?: { html: string; preview: string }
+  rich?: { html: string }
   demos: number
-  formulas: number
-  charts: number
   ticket: string
   html: string
-  preview: string
   title: string
   count: number
   missing: number
@@ -100,8 +98,6 @@ export async function snapshot({ id, path, root }: Source): Promise<Snapshot> {
     .map((c, i) => (typeof c === 'string' ? c : `<span ${slot}="${i}"></span>`))
     .join('')
   const demos = new Map<Text, { title: string; body: string }>()
-  let formulas = 0,
-    charts = 0
   function literal(kind: 'math' | 'math-block' | 'mermaid' | 'html' | 'demo', body: string) {
     const name = kind === 'math' ? 'span' : kind === 'math-block' ? 'div' : 'pre'
     const el = input.content.ownerDocument.createElement(name)
@@ -161,7 +157,6 @@ export async function snapshot({ id, path, root }: Source): Promise<Snapshot> {
       if (c.kind === 'diagram') {
         try {
           parent.append(literal('mermaid', cleanSource(diagramSource(c.format, c.source))))
-          charts++
         } catch {
           removed = true
         }
@@ -177,7 +172,6 @@ export async function snapshot({ id, path, root }: Source): Promise<Snapshot> {
       const tex = el.querySelector('annotation[encoding="application/x-tex"]')?.textContent
       if (tex) {
         parent.append(literal(el.matches('.katex') ? 'math' : 'math-block', cleanSource(tex)))
-        formulas++
       } else parent.append('〔公式无法显示〕')
       return
     }
@@ -253,52 +247,58 @@ export async function snapshot({ id, path, root }: Source): Promise<Snapshot> {
   )
     throw new Error('正文中仍含本地路径，请检查后再分享。')
   const title = out.querySelector('h1,h2')?.textContent?.trim().slice(0, 100) || '未命名笔记'
+  const images = [...paths.keys()]
+  if (images.length > 120) throw new Error('单篇最多处理 120 张图片，请精简后重试。')
+  const vectors: Record<string, string> = {}
+  let vectorBytes = 0
+  for (const [index, image] of images.entries()) {
+    if (!/\.svg$/i.test(image)) continue
+    try {
+      const original = await native<string>('share', {
+        id,
+        path,
+        op: 'vector',
+        image,
+      })
+      vectors[index] = shareVector(original)
+    } catch {
+      continue
+    }
+    vectorBytes += new TextEncoder().encode(vectors[index]).length
+    if (vectorBytes > 24 * 1024 * 1024) throw new Error('图片合计过大，请精简后再分享。')
+  }
   const { ticket, items } = await native<{
     ticket: string
-    items: ({ name: string; preview: string } | null)[]
-  }>('share', { id, path, op: 'images', images: [...paths.keys()] })
+    items: (string | null)[]
+  }>('share', { id, path, op: 'images', images, vectors })
   try {
     for (const [img, i] of references) {
       const item = items[i]
-      if (item) img.setAttribute('src', 'assets/' + item.name)
+      if (item) img.setAttribute('src', 'assets/' + item)
       else {
         missing++
         img.remove()
       }
     }
-    function variant(sources = new Map<HTMLElement, string>()) {
-      for (const [img, i] of references)
-        if (items[i]) img.setAttribute('src', 'assets/' + items[i].name)
-      for (const [slot, body] of sources) slot.textContent = body
-      const html = out.innerHTML
-      // Keep executable content out of the preview, even as escaped text.
-      for (const slot of sources.keys()) slot.textContent = ''
-      for (const [img, i] of references) if (items[i]) img.setAttribute('src', items[i].preview)
-      return { html, preview: out.innerHTML }
-    }
-    const basic = plain.trim() || out.querySelector('img') ? variant() : { html: '', preview: '' }
+    const html = plain.trim() || out.querySelector('img') ? out.innerHTML : ''
     let rich: Snapshot['rich']
     if (raw && source.trim()) {
       const html = literal('html', cleanSource(source)).outerHTML
-      rich = { html, preview: literal('html', '').outerHTML }
+      rich = { html }
     } else if (demos.size) {
-      const sources = new Map<HTMLElement, string>()
       for (const [anchor, { title, body }] of demos) {
-        const slot = literal('demo', '')
+        const slot = literal('demo', body)
         slot.dataset.title = title
         anchor.replaceWith(slot)
-        sources.set(slot, body)
       }
-      rich = variant(sources)
+      rich = { html: out.innerHTML }
     }
-    if (!basic.html && !rich) throw new Error('没有可分享的静态正文或图片。')
+    if (!html && !rich) throw new Error('没有可分享的静态正文或图片。')
     return {
       ticket,
-      ...basic,
+      html,
       rich,
       demos: demos.size,
-      charts,
-      formulas,
       title,
       count: items.filter(Boolean).length,
       missing,

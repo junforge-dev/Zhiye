@@ -67,7 +67,11 @@ private enum ShareCredentials {
 private struct ShareImage {
   let name: String
   let bytes: Data
-  let preview: String
+  init?(vector: String, index: Int) {
+    guard vector.hasPrefix("<svg "), vector.utf8.count <= 8 * mib else { return nil }
+    name = "image-\(index+1).svg"
+    bytes = Data(vector.utf8)
+  }
   init?(_ url: URL, index: Int) {
     guard ["jpg", "jpeg", "png", "gif", "webp"].contains(url.pathExtension.lowercased()),
       let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= 8 * mib,
@@ -96,12 +100,10 @@ private struct ShareImage {
       return CGImageDestinationFinalize(destination) ? out as Data : nil
     }
     let jpeg = type == "public.jpeg"
-    guard let data = encode(4096, jpeg: jpeg), data.count <= 8 * mib,
-      let thumb = encode(640, jpeg: true)
+    guard let data = encode(4096, jpeg: jpeg), data.count <= 8 * mib
     else { return nil }
     bytes = data
     name = "image-\(index+1)." + (jpeg ? "jpg" : "png")
-    preview = "data:image/jpeg;base64," + thumb.base64EncodedString()
   }
 }
 
@@ -189,6 +191,16 @@ final class ShareBridge {
         case "release":
           if fields["ticket"] as? String == prepared?.ticket { prepared = nil }
           finish(true, nil)
+        case "vector":
+          // Only the local UI sees the original SVG, as inert text.
+          guard let src = fields["image"] as? String,
+            let file = try? library.resolve(src, notesOnly: false),
+            file.pathExtension.lowercased() == "svg",
+            let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= 8 * mib,
+            let data = try? Data(contentsOf: file), data.count <= 8 * mib,
+            let text = String(data: data, encoding: .utf8)
+          else { throw fail("无法读取 SVG 图片。") }
+          finish(text, nil)
         case "images":
           prepared = nil
           guard let paths = fields["images"] as? [String], paths.count <= 120 else {
@@ -196,24 +208,29 @@ final class ShareBridge {
           }
           var total = 0
           var images = [ShareImage]()
-          var previews = [Any]()
+          let vectors = fields["vectors"] as? [String: String] ?? [:]
+          var names = [Any]()
           for (index, src) in paths.enumerated() {
             let image: ShareImage? = autoreleasepool {
               guard let file = try? library.resolve(src, notesOnly: false) else { return nil }
+              if file.pathExtension.lowercased() == "svg" {
+                guard let vector = vectors[String(index)] else { return nil }
+                return ShareImage(vector: vector, index: index)
+              }
               return ShareImage(file, index: index)
             }
             guard let image else {
-              previews.append(NSNull())
+              names.append(NSNull())
               continue
             }
             total += image.bytes.count
             guard total <= 24 * mib else { throw fail("图片合计过大，请压缩后再分享。") }
-            previews.append(["name": image.name, "preview": image.preview])
+            names.append(image.name)
             images.append(image)
           }
           let ticket = UUID().uuidString
           prepared = (ticket, note, images)
-          finish(["ticket": ticket, "items": previews], nil)
+          finish(["ticket": ticket, "items": names], nil)
         case "list", "delete", "create", "update":
           guard fields["base"] as? String == base else { throw fail("分享服务已更改，请重新打开面板。") }
           let id = fields["shareId"] as? String ?? ""
@@ -237,7 +254,7 @@ final class ShareBridge {
               let title = fields["title"] as? String, !title.isEmpty, title.count <= 120,
               let html = fields["html"] as? String, !html.isEmpty,
               let days = fields["days"] as? Int, [0, 1, 7, 30].contains(days)
-            else { throw fail("请重新预览本篇笔记。") }
+            else { throw fail("请重新读取本篇笔记。") }
             let interactive = fields["interactive"] as? Bool == true
             let standalone = documentTypes.contains((path as NSString).pathExtension.lowercased())
             let hasDemo = html.contains(#"<pre class="zy-demo">"#)

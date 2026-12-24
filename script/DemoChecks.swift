@@ -135,6 +135,49 @@
       try await expect(
         "Array.from(document.querySelectorAll('.tree-row')).some(x=>x.textContent==='波形与延迟.md')",
         "bundled .md sample in tree", wait: 40)
+      if CommandLine.arguments.contains("--check-share-reload") {
+        let note = testRoot.appendingPathComponent("波形与延迟.md")
+        let folder = testRoot.appendingPathComponent(".assets")
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        let vector = """
+          <svg xmlns="http://www.w3.org/2000/svg" width="760" height="315" viewBox="0 0 760 315">
+          <rect width="760" height="315" fill="#edf6f4"/>
+          <path d="M35 256 Q200 60 365 220 T710 84" fill="none" stroke="#008474" stroke-width="6"/>
+          <text x="40" y="66" font-size="29" fill="#102927">信号与时间</text>
+          <script>window.executedSVG = true</script></svg>
+          """
+        let body = "# 采样与波形\n\n" + (1...3).map { "![示意图](.assets/图%20\($0).svg)" }.joined(separator: "\n\n")
+        for i in 1...3 {
+          try vector.write(to: folder.appendingPathComponent("图 \(i).svg"), atomically: true, encoding: .utf8)
+        }
+        try body.write(to: note, atomically: true, encoding: .utf8)
+        try await file("波形与延迟.md")
+        try await click(".share-note")
+        try await expect("!!document.querySelector('.pub-primary:not(:disabled)')", "snapshot ready", wait: 60)
+        try await click(".pub-days button:nth-child(3)")
+        try await js("""
+          window.shareBox = document.querySelector('.pub')
+          window.originalInput = shareBox.querySelector('.pub-title input')
+          window.originalHeight = shareBox.offsetHeight
+          window.resized = false
+          window.watcher = new ResizeObserver(() => { if (shareBox.offsetHeight !== originalHeight) resized = true })
+          watcher.observe(shareBox)
+          """)
+        for _ in 1...3 {
+          try await click("[aria-label=重新读取本地文件]")
+          try await expect("!!document.querySelector('.pub-primary:not(:disabled)')", "reload completed", wait: 60)
+          try await pause(100)
+        }
+        output("Reload: " + String(describing: try await web.evaluateJavaScript(
+          "JSON.stringify([shareBox.querySelector('.pub-scope').innerText, resized, originalInput.isConnected])")))
+        try await capture("share-reload")
+        try await expect("originalInput.isConnected && !resized && shareBox.open", "stable dialog across three reloads")
+        try await expect("shareBox.querySelector('.pub-days button:nth-child(3)').ariaPressed==='true'", "expiry preserved")
+        try await expect("shareBox.innerText.includes('3 张图片') && !shareBox.querySelector('.pub-alert')", "all three SVG files accepted")
+        try await expect("!shareBox.innerText.includes('预览') && !window.executedSVG", "no preview or active SVG")
+        try await click("[aria-label=关闭分享]")
+        return
+      }
       if CommandLine.arguments.contains("--check-refresh") {
         try await checkRefresh(root: testRoot, js: js, expect: expect)
         return

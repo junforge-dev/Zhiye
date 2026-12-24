@@ -142,35 +142,46 @@
 .pub-remove input {
   accent-color: var(--accent);
 }
-.pub-scope,
 .pub-link {
   background: color-mix(in srgb, var(--text) 4%, var(--raised));
   border-radius: 0.84rem;
   padding: 0.75rem 0.92rem;
 }
 .pub-scope {
-  margin-top: 1.17rem;
+  margin-top: 0.85rem;
+  color: var(--muted);
+  font-size: 0.84rem;
 }
 .pub-scope > div,
 .pub-footer,
 .pub-entries > div {
   justify-content: space-between;
 }
-.pub-scope button:first-child {
-  margin-left: -0.28rem;
-  color: var(--text);
-  font-weight: 550;
-  font-size: 0.9rem;
-}
-.pub-scope button:first-child .lucide:first-child {
-  color: #158064;
-}
-.dark .pub-scope button:first-child .lucide:first-child {
-  color: #84d8bb;
-}
-.pub-scope button:last-child,
-.pub-scope button .lucide:last-child {
+.pub-scope button {
+  flex: none;
   color: var(--muted);
+  font-size: inherit;
+  padding-inline: 0.42rem;
+  margin-right: -0.42rem;
+}
+.pub-scope button .lucide {
+  width: 0.94rem;
+  height: 0.94rem;
+}
+.pub-scope + .pub-footer {
+  margin-top: 0.73rem;
+  padding-top: 0.98rem;
+  border-top: 1px solid var(--line);
+}
+@keyframes pub-reload {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pub-scope [aria-busy='true'] svg {
+    animation: pub-reload 0.9s linear infinite;
+  }
 }
 .pub-scope p {
   margin-top: 0.28rem;
@@ -178,10 +189,6 @@
 .pub-scope p.pub-alert,
 .pub-alert {
   color: var(--warn);
-}
-.pub .pub-destination {
-  margin: 0.68rem 0 0;
-  font-size: 0.8rem;
 }
 .pub-link {
   margin-bottom: 1rem;
@@ -239,6 +246,10 @@
 .pub button:disabled {
   opacity: 0.53;
 }
+.pub .pub-primary[aria-busy="true"] {
+  opacity: 1;
+  cursor: progress;
+}
 .pub-status {
   font-size: 0.87rem;
   margin-top: 0.8rem;
@@ -283,50 +294,6 @@
   background: white;
   border-radius: 0.9rem;
   image-rendering: pixelated;
-}
-.pub:has(.pub-preview) {
-  width: min(49rem, 100vw - 2rem);
-  background: var(--bg);
-}
-.pub .article.pub-preview {
-  --body-font: 'Helvetica Neue', 'PingFang SC', 'Hiragino Sans GB', sans-serif;
-  --size: 1.06rem;
-  width: 100%;
-  padding: 1.4rem 0.4rem 0.6rem;
-  border-top: 1px solid var(--paper-rule);
-  max-height: min(68vh, 100vh - var(--bar) - 10rem);
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-.pub-preview.article h1 {
-  font-size: 1.76em;
-}
-.pub-preview.article h2 {
-  font-size: 1.36em;
-}
-.pub-preview.article p {
-  color: inherit;
-  font-size: inherit;
-  margin: 0 0 1em;
-}
-.pub-preview.article img {
-  max-width: 100%;
-  cursor: auto;
-}
-.pub-preview .pub-demo {
-  margin-block: 1.25em;
-  border: 1px solid var(--paper-rule);
-  border-radius: 0.86rem;
-  font:
-    400 1rem/1.5 -apple-system,
-    'PingFang SC',
-    sans-serif;
-  letter-spacing: normal;
-}
-.pub-preview .pub-demo .demo-icon {
-  width: 2.56rem;
-  height: 2.56rem;
-  color: var(--positive);
 }
 .pub-choice {
   margin-top: 1.1rem;
