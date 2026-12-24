@@ -6,7 +6,8 @@ import { localImageSource } from './localLinks'
 
 export type Source = { id: string; path: string; root: string }
 export type Snapshot = {
-  rich?: { html: string }
+  rich?: () => Promise<string>
+  attachments: number
   demos: number
   ticket: string
   html: string
@@ -97,7 +98,8 @@ export async function snapshot({ id, path, root }: Source): Promise<Snapshot> {
   input.innerHTML = parsed.chunks
     .map((c, i) => (typeof c === 'string' ? c : `<span ${slot}="${i}"></span>`))
     .join('')
-  const demos = new Map<Text, { title: string; body: string }>()
+  const demos = new Map<Text, { title: string; body: string; attachment?: string }>()
+  let attachments = 0
   function literal(kind: 'math' | 'math-block' | 'mermaid' | 'html' | 'demo', body: string) {
     const name = kind === 'math' ? 'span' : kind === 'math-block' ? 'div' : 'pre'
     const el = input.content.ownerDocument.createElement(name)
@@ -160,12 +162,15 @@ export async function snapshot({ id, path, root }: Source): Promise<Snapshot> {
         } catch {
           removed = true
         }
-      } else if (!c.attachment) {
+      } else {
         const anchor = input.content.ownerDocument.createTextNode('')
         parent.append(anchor)
-        const title = text(c.title).trim().slice(0, 100) || '交互演示'
-        demos.set(anchor, { title, body: cleanSource(c.source) })
-      } else removed = true
+        // Do not use a local filename as a public caption.
+        const title =
+          c.attachment && /\.html?$/i.test(c.title) ? '' : text(c.title).trim().slice(0, 100)
+        if (c.attachment) attachments++
+        demos.set(anchor, { title, body: cleanSource(c.source), attachment: c.attachment })
+      }
       return
     }
     if (el.matches('.katex-error,.katex-block,.katex-display,.katex')) {
@@ -284,14 +289,49 @@ export async function snapshot({ id, path, root }: Source): Promise<Snapshot> {
     let rich: Snapshot['rich']
     if (raw && source.trim()) {
       const html = literal('html', cleanSource(source)).outerHTML
-      rich = { html }
+      rich = async () => html
     } else if (demos.size) {
-      for (const [anchor, { title, body }] of demos) {
-        const slot = literal('demo', body)
-        slot.dataset.title = title
-        anchor.replaceWith(slot)
+      // Resolve only parser-recognized iframe attachments, only after the user
+      // explicitly enables interaction and publishes. Never follow links in them.
+      rich = async () => {
+        const mounted: [HTMLElement, Text][] = []
+        let total = 0
+        try {
+          for (const [anchor, demo] of demos) {
+            let { title, body } = demo
+            if (demo.attachment) {
+              const position = mounted.length + 1
+              try {
+                const attachment = localLink(id, path, demo.attachment, root).path
+                const content = await native<string>('readEmbedded', { id, path, attachment })
+                if (!content.trim()) throw new Error()
+                body = cleanSource(content)
+              } catch {
+                throw new Error(
+                  '第 ' + position + ' 个演示的 HTML 附件无法读取，请检查笔记库中的文件。',
+                )
+              }
+              if (!title) {
+                const caption = /<title(?:\s[^>]*)?>([^<]{1,200})<\/title>/i.exec(body)?.[1]
+                if (caption) {
+                  const decoder = document.createElement('textarea')
+                  decoder.innerHTML = caption
+                  title = scrub(decoder.value).trim().slice(0, 100)
+                }
+              }
+            }
+            total += new TextEncoder().encode(body).length
+            if (total > 4194304) throw new Error('交互内容超过 4 MB，请精简后再分享。')
+            const slot = literal('demo', body)
+            slot.dataset.title = title || '交互演示 ' + (mounted.length + 1)
+            anchor.replaceWith(slot)
+            mounted.push([slot, anchor])
+          }
+          return out.innerHTML
+        } finally {
+          for (const [slot, anchor] of mounted) slot.replaceWith(anchor)
+        }
       }
-      rich = { html: out.innerHTML }
     }
     if (!html && !rich) throw new Error('没有可分享的静态正文或图片。')
     return {
@@ -299,6 +339,7 @@ export async function snapshot({ id, path, root }: Source): Promise<Snapshot> {
       html,
       rich,
       demos: demos.size,
+      attachments,
       title,
       count: items.filter(Boolean).length,
       missing,

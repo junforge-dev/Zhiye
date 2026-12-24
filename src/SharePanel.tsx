@@ -44,7 +44,7 @@ export function SharePanel({ source, close }: { source: Source; close: () => voi
   const [days, setDays] = useState(7)
   const [page, setPage] = useState<Snapshot>()
   const [interactive, setInteractive] = useState(false)
-  const selected = interactive ? page?.rich : page
+  const hasContent = interactive ? !!page?.rich : !!page?.html
   const standalone = interactive && isHTML(path)
   const [link, setLink] = useState<Entry>()
   const [entries, setEntries] = useState<Entry[]>([])
@@ -165,16 +165,17 @@ export function SharePanel({ source, close }: { source: Source; close: () => voi
     })
   }
   function publish() {
-    if (refreshing || problem || !page || !selected?.html) return
+    if (refreshing || problem || !page || !hasContent) return
     void run(link ? '正在更新' : '正在创建', async () => {
       if (scrub(title) !== title) throw new Error('标题中含有本地路径，请修改。')
       if (interactive && page.demos > 24) throw new Error('一篇最多分享 24 段交互演示。')
-      if (new TextEncoder().encode(selected.html).length > 4194304)
+      const html = interactive && page.rich ? await page.rich() : page.html
+      if (new TextEncoder().encode(html).length > 4194304)
         throw new Error('分享正文超过 4 MB，请精简后再分享。')
       const item = await call<Entry>(link ? 'update' : 'create', {
         ...(link ? { shareId: link.id } : {}),
         title: title.trim(),
-        html: selected.html,
+        html,
         interactive,
         ticket: page.ticket,
         days,
@@ -380,21 +381,23 @@ export function SharePanel({ source, close }: { source: Source; close: () => voi
                     setError('')
                   }}
                 />
-                {isHTML(path) ? '保留网页交互' : '包含内嵌交互演示'}
-                <small>{isHTML(path) ? '独立 HTML' : page.demos + ' 段'}</small>
+                {isHTML(path) ? '保留网页交互' : '包含 HTML 交互演示'}
+                <small>{isHTML(path) ? '独立 HTML' : page.demos + ' 个'}</small>
               </label>
               {interactive ? (
                 <p className="pub-alert">
-                  将发送{standalone ? '整页' : '演示'}
-                  内容，可能包含隐藏数据。
+                  {page.attachments
+                    ? '将一同发布 ' + page.attachments + ' 个 HTML 附件，请确认内容可公开。'
+                    : '将发送' + (standalone ? '整页' : '演示') + '内容，可能包含隐藏数据。'}
                 </p>
               ) : (
-                (!page.html || link) && (
-                  <p>
-                    {!page.html && '勾选后才能发布。'}
-                    {link && '更新将移除原网页中的交互。'}
-                  </p>
-                )
+                <p>
+                  {!page.html
+                    ? '勾选后才能发布。'
+                    : link
+                      ? '未勾选，更新后仅保留静态内容。'
+                      : '未勾选，仅分享静态内容。'}
+                </p>
               )}
             </div>
           )}
@@ -445,9 +448,7 @@ export function SharePanel({ source, close }: { source: Source; close: () => voi
             <button
               className="pub-primary"
               aria-busy={refreshing}
-              disabled={
-                !!busy || !ready || refreshing || !!problem || !selected?.html || !title.trim()
-              }
+              disabled={!!busy || !ready || refreshing || !!problem || !hasContent || !title.trim()}
               onClick={publish}
             >
               {link ? '更新原链接' : '创建链接'}
