@@ -1,6 +1,11 @@
+import { AnnotationTabs, AnnotationList, type AnnotationPanel } from './AnnotationPanel'
 import { shortcut, revealLabel, windows } from './platform'
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useSearchInput } from './useSearchInput'
+import { SidebarGrip } from './Layout'
+import { outlineRows } from './outline'
 import {
+  ArrowLeft,
   ChevronLeft,
   ChevronRight,
   PanelLeft,
@@ -17,6 +22,8 @@ import {
   ShieldCheck,
   ShieldAlert,
   ListFilter,
+  Search,
+  Share,
   Star,
   History,
 } from 'lucide-react'
@@ -32,6 +39,7 @@ import {
 import { jump } from './Reader'
 
 export function Toolbar({
+  returning,
   hidden,
   library,
   heading,
@@ -40,7 +48,7 @@ export function Toolbar({
   fullScreen,
   barHeight,
   docked,
-  reserved,
+  pinned,
   page,
   favorite,
   back,
@@ -50,6 +58,7 @@ export function Toolbar({
   menu,
   trusted,
 }: {
+  returning: boolean
   hidden: boolean
   library: string
   heading?: Heading
@@ -58,7 +67,7 @@ export function Toolbar({
   fullScreen: boolean
   barHeight: number
   docked: boolean
-  reserved: boolean
+  pinned: boolean
   page: string
   favorite: boolean
   back: boolean
@@ -111,25 +120,34 @@ export function Toolbar({
           <PanelLeft />
         </button>
       )}
-      <button
-        className="history"
-        onClick={() => act('back')}
-        title={`后退  ${shortcut('[')}`}
-        aria-label="后退"
-        disabled={!back}
-      >
-        <ChevronLeft />
-      </button>
-      <button
-        className="history"
-        onClick={() => act('forward')}
-        title={`前进  ${shortcut(']')}`}
-        aria-label="前进"
-        disabled={!forward}
-      >
-        <ChevronRight />
-      </button>
-      <span className="divider history" />
+      {returning ? (
+        <button className="review-return" title="返回复习  ⇧ ⌘ R" onClick={() => act('reviewBack')}>
+          <ArrowLeft />
+          返回复习
+        </button>
+      ) : (
+        <>
+          <button
+            className="history"
+            onClick={() => act('back')}
+            title={`后退  ${shortcut('[')}`}
+            aria-label="后退"
+            disabled={!back}
+          >
+            <ChevronLeft />
+          </button>
+          <button
+            className="history"
+            onClick={() => act('forward')}
+            title={`前进  ${shortcut(']')}`}
+            aria-label="前进"
+            disabled={!forward}
+          >
+            <ChevronRight />
+          </button>
+          <span className="divider history" />
+        </>
+      )}
       <div className="breadcrumb" title={page} aria-label={page}>
         {folderOnly && <Folder className="folder-symbol" />}
         {parents.length > 0 && (!folderOnly || page.includes('/')) && (
@@ -151,6 +169,17 @@ export function Toolbar({
           onClick={() => act('favorite')}
         >
           <Star fill={favorite ? 'currentColor' : 'none'} />
+        </button>
+      )}
+      {page && window.paperSharing && (
+        <button
+          className="share-note"
+          aria-label="分享为网页"
+          title="分享为网页"
+          aria-haspopup="dialog"
+          onClick={() => act('share')}
+        >
+          <Share />
         </button>
       )}
       {page &&
@@ -207,11 +236,13 @@ export function Toolbar({
             title={
               !hasHeadings
                 ? '本页没有可跳转的标题'
-                : reserved
+                : pinned
                   ? docked
-                    ? '收起目录，保持正文位置'
-                    : '显示已固定的目录'
-                  : '本页目录'
+                    ? '收起右栏，展开正文'
+                    : '展开已固定的右栏'
+                  : window.paperAnnotations
+                    ? '本页目录与批注'
+                    : '本页目录'
             }
             aria-controls="article-outline"
             data-popup
@@ -267,22 +298,22 @@ export function Toolbar({
 // hit testing immediately and let opacity fade without shifting the reader.
 export function ReadingPanel({
   menu,
-  reserved,
+  pinned,
   stylePanel,
   outlinePanel,
 }: {
   menu: Menu
-  reserved: boolean
+  pinned: boolean
   stylePanel: ReactNode
   outlinePanel: ReactNode
 }) {
   const hasOutline = !!outlinePanel
-  const active = menu === 'style' || (menu === 'outline' && !reserved && hasOutline) ? menu : null
+  const active = menu === 'style' || (menu === 'outline' && !pinned && hasOutline) ? menu : null
   const [last, setLast] = useState(active)
   useLayoutEffect(() => {
     if (
       active ||
-      (last === 'outline' && (reserved || !hasOutline)) ||
+      (last === 'outline' && (pinned || !hasOutline)) ||
       menu !== 'none' ||
       window.matchMedia('(prefers-reduced-motion: reduce)').matches
     ) {
@@ -293,9 +324,9 @@ export function ReadingPanel({
       const timer = window.setTimeout(() => setLast(null), 100)
       return () => clearTimeout(timer)
     }
-  }, [menu, active, last, reserved, hasOutline])
+  }, [menu, active, last, pinned, hasOutline])
   const kind = active || last
-  if (!kind || (kind === 'outline' && (reserved || !hasOutline))) return null
+  if (!kind || (kind === 'outline' && (pinned || !hasOutline))) return null
   return (
     <div
       className="popover reading-panel"
@@ -432,7 +463,7 @@ export function StylePanel({
         items={[
           ['narrow', '窄'],
           ['normal', '标准'],
-          ['wide', '宽'],
+          ['wide', '铺满'],
         ]}
       />
       <hr />
@@ -466,6 +497,8 @@ export function StylePanel({
 }
 
 export function Outline({
+  resize,
+  annotations,
   docked,
   canDock,
   setDocked,
@@ -473,6 +506,8 @@ export function Outline({
   close,
   notify,
 }: {
+  annotations?: AnnotationPanel
+  resize?: (width: number) => void
   docked: boolean
   canDock: boolean
   setDocked: (v: boolean) => void
@@ -482,6 +517,15 @@ export function Outline({
 }) {
   const [current, setCurrent] = useState('')
   const list = useRef<HTMLDivElement>(null)
+  const { field, text, setText, handlers } = useSearchInput()
+  const [folds, fold] = useState(() => new Set<string>())
+  const long = items.length > 12
+  const query = long ? text.trim() : ''
+  const { rows, owners } = useMemo(
+    () => outlineRows(items, long ? folds : new Set(), query),
+    [items, folds, long, query],
+  )
+  const active = owners.get(current) || current
   const min = items.reduce((m, h) => Math.min(m, h.level), 6)
   useLayoutEffect(() => {
     const pane = document.querySelector<HTMLElement>('.scroller')
@@ -532,14 +576,17 @@ export function Outline({
   useLayoutEffect(() => {
     const el = list.current,
       target = el?.querySelector<HTMLElement>('.here')
-    if (!el || !target) return
+    if (!el || !target || query) return
     const box = el.getBoundingClientRect(),
       row = target.getBoundingClientRect()
     const margin = Math.min(60, box.height * 0.16)
     if (row.top < box.top + margin || row.bottom > box.bottom - margin) {
       el.scrollTop += row.top + row.height * 0.5 - box.top - box.height * 0.44
     }
-  }, [current, canDock])
+  }, [active, canDock, annotations?.showing, query])
+  useLayoutEffect(() => {
+    if (query && list.current) list.current.scrollTop = 0
+  }, [query])
   const label = docked ? '取消固定本页目录' : '固定本页目录'
   function navigate(id: string) {
     const go = () => {
@@ -559,8 +606,9 @@ export function Outline({
       data-pinned={docked}
       data-popup
     >
+      {docked && resize && <SidebarGrip side="right" resize={resize} />}
       <div className="outline-head">
-        <span>本页目录</span>
+        {annotations ? <AnnotationTabs panel={annotations} /> : <span>本页目录</span>}
         <span className="stretch" />
         <button
           className="dock-outline"
@@ -578,32 +626,101 @@ export function Outline({
         </button>
         <button
           onClick={close}
-          title={docked ? '收起目录，保持正文位置' : '关闭目录'}
+          title={docked ? '收起右栏，展开正文' : '关闭目录'}
           aria-label="关闭目录"
         >
           <X />
         </button>
       </div>
-      <div className="outline-list" ref={list}>
-        {items.length === 0 ? (
-          <p>文中没有标题</p>
-        ) : (
-          items.map((h, i) => (
-            <button
-              className={current === h.id ? 'here' : ''}
-              aria-current={current === h.id ? 'location' : undefined}
-              title={h.title}
-              style={{
-                paddingInlineStart: Math.min(h.level - min, 4) * 12 + 14,
-              }}
-              onClick={() => navigate(h.id)}
-              key={i}
-            >
-              <span>{h.title}</span>
-            </button>
-          ))
-        )}
-      </div>
+      {annotations?.showing ? (
+        <AnnotationList panel={annotations} notify={notify} close={docked ? undefined : close} />
+      ) : (
+        <>
+          {long && (
+            <div className="outline-filter">
+              <Search aria-hidden="true" />
+              <input
+                {...handlers}
+                ref={field}
+                defaultValue={text}
+                aria-label="筛选本页标题"
+                placeholder="筛选标题"
+                autoComplete="off"
+                spellCheck={false}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape' && text) {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    setText('')
+                  } else if (e.key === 'Enter' && query && rows.length) {
+                    e.preventDefault()
+                    navigate(rows[0].heading.id)
+                  } else if (e.key === 'ArrowDown') {
+                    e.preventDefault()
+                    list.current?.querySelector<HTMLButtonElement>('.outline-jump')?.focus()
+                  }
+                }}
+              />
+              {text && (
+                <button
+                  aria-label="清空标题筛选"
+                  onClick={() => {
+                    setText('')
+                    field.current?.focus()
+                  }}
+                >
+                  <X />
+                </button>
+              )}
+            </div>
+          )}
+          <div className="outline-list" ref={list} data-tree={long || undefined}>
+            {items.length === 0 ? (
+              <p>文中没有标题</p>
+            ) : !rows.length ? (
+              <p role="status">没有匹配的标题</p>
+            ) : (
+              rows.map(({ heading: h, depth, branch, parent }) => (
+                <div key={h.id} className="outline-row">
+                  {long && branch && (
+                    <button
+                      className="outline-fold"
+                      style={{ left: Math.min(depth, 4) * 12 + 3 }}
+                      aria-expanded={!folds.has(h.id)}
+                      aria-label={`${folds.has(h.id) ? '展开' : '收起'}${h.title}`}
+                      onClick={() =>
+                        fold((previous) => {
+                          const next = new Set(previous)
+                          if (!next.delete(h.id)) next.add(h.id)
+                          return next
+                        })
+                      }
+                    >
+                      <ChevronRight />
+                    </button>
+                  )}
+                  <button
+                    className={active === h.id ? 'outline-jump here' : 'outline-jump'}
+                    aria-current={current === h.id ? 'location' : undefined}
+                    title={h.title}
+                    style={{
+                      paddingInlineStart: long
+                        ? query
+                          ? 14
+                          : Math.min(depth, 4) * 12 + 26
+                        : Math.min(h.level - min, 4) * 12 + 14,
+                    }}
+                    onClick={() => navigate(h.id)}
+                  >
+                    {parent && <small>{parent}</small>}
+                    <span>{h.title}</span>
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+        </>
+      )}
     </nav>
   )
 }

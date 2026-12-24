@@ -6,3 +6,14 @@ Windows/**/bin/
 Windows/**/obj/
 Windows/*.user
 Windows/.vs/
+
+# Local configuration, credentials and application data
+/.codex/
+.env*
+*.pem
+*.key
+*.p12
+*.pfx
+*.sqlite*
+*.db
+*.dmg

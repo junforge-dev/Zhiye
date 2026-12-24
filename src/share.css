@@ -1,0 +1,332 @@
+.pub {
+  --warn: #a13e31;
+  width: min(31rem, 100vw - 2rem);
+  padding: 1.38rem 1.6rem 1.55rem;
+  max-height: calc(100vh - var(--bar) - 3rem);
+  margin: auto;
+  border: 1px solid var(--border);
+  border-radius: 1.25rem;
+  background: var(--raised);
+  color: var(--text);
+  box-shadow:
+    0 18px 65px #15152530,
+    0 2px 10px #09091e0d;
+  line-height: 1.55;
+  font-size: 0.95rem;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.dark .pub {
+  --warn: #ffada4;
+}
+.pub::backdrop {
+  background: rgb(15 17 26 / 34%);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+}
+.pub :is(button, input):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.pub .lucide {
+  width: 1.13rem;
+  height: 1.13rem;
+  color: inherit;
+  flex-shrink: 0;
+}
+.pub-top,
+.pub-row,
+.pub-footer,
+.pub-actions,
+.pub-link > div,
+.pub-scope > div,
+.pub-entries > div,
+.pub-status,
+.pub-remove {
+  display: flex;
+  align-items: center;
+  gap: 0.47rem;
+}
+.pub-top {
+  margin: 0 -0.32rem 1.24rem 0;
+  gap: 0.28rem;
+  color: var(--icon);
+}
+.pub-top > strong {
+  font-size: 1.2rem;
+  color: var(--heading);
+  margin-left: 0.24em;
+}
+.pub-top > .lucide {
+  width: 1.42rem;
+  height: 1.42rem;
+  color: var(--accent);
+  margin-right: 0.06rem;
+}
+.pub button {
+  border-radius: 0.58rem;
+  gap: 0.38rem;
+}
+.pub p {
+  font-size: 0.85rem;
+  color: var(--muted);
+  margin: 0;
+}
+.pub label {
+  display: block;
+  font-weight: 520;
+}
+.pub label + label,
+.pub label + p,
+.pub strong + p {
+  margin-top: 1rem;
+}
+.pub input:not([type='checkbox']) {
+  background: var(--field);
+  font-weight: 400;
+  border: 1px solid var(--border);
+  border-radius: 0.67rem;
+  width: 100%;
+  min-width: 0;
+  margin-top: 0.4rem;
+  padding: 0.6rem 0.75rem;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.pub input::placeholder {
+  color: var(--muted);
+}
+.pub input:disabled {
+  opacity: 0.58;
+}
+.pub .pub-row {
+  display: flex;
+  margin-top: 1.08rem;
+  justify-content: space-between;
+}
+.pub-row > span {
+  width: 5.3em;
+  flex: none;
+  font-weight: 520;
+}
+.pub .pub-row input {
+  margin-top: 0;
+}
+.pub-days {
+  display: flex;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  padding: 0.18rem;
+  border-radius: 0.75rem;
+  flex: 1;
+}
+.pub-days button {
+  font-size: 0.88rem;
+  color: var(--muted);
+  flex: 1;
+  min-height: 2.22em;
+}
+.pub-days button[aria-pressed='true'] {
+  background: var(--raised);
+  color: var(--heading);
+  font-weight: 600;
+  box-shadow: 0 1px 4px #11112919;
+}
+.pub .pub-remove {
+  display: flex;
+  font-size: 0.87rem;
+  justify-content: end;
+  gap: 0.35rem;
+  color: var(--muted);
+  margin-top: 0.56rem;
+}
+.pub-remove input {
+  accent-color: var(--accent);
+}
+.pub-scope,
+.pub-link {
+  background: color-mix(in srgb, var(--text) 4%, var(--raised));
+  border-radius: 0.84rem;
+  padding: 0.75rem 0.92rem;
+}
+.pub-scope {
+  margin-top: 1.17rem;
+}
+.pub-scope > div,
+.pub-footer,
+.pub-entries > div {
+  justify-content: space-between;
+}
+.pub-scope button:first-child {
+  margin-left: -0.28rem;
+  color: var(--text);
+  font-weight: 550;
+  font-size: 0.9rem;
+}
+.pub-scope button:first-child .lucide:first-child {
+  color: #158064;
+}
+.dark .pub-scope button:first-child .lucide:first-child {
+  color: #84d8bb;
+}
+.pub-scope button:last-child,
+.pub-scope button .lucide:last-child {
+  color: var(--muted);
+}
+.pub-scope p {
+  margin-top: 0.28rem;
+}
+.pub-scope p.pub-alert,
+.pub-alert {
+  color: var(--warn);
+}
+.pub .pub-destination {
+  margin: 0.68rem 0 0;
+  font-size: 0.8rem;
+}
+.pub-link {
+  margin-bottom: 1rem;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.pub-link b,
+.pub-link > div:first-child {
+  font-size: 0.88rem;
+  color: var(--accent);
+}
+.pub-link span {
+  flex: 1;
+  font-size: 0.84rem;
+}
+.pub-actions {
+  flex: none;
+  gap: 0;
+  color: var(--icon);
+}
+.pub-actions button {
+  min-width: 2em;
+}
+.pub-actions .pub-delete:hover {
+  color: var(--warn);
+}
+.pub-footer {
+  margin-top: 1.36rem;
+}
+.pub-footer button {
+  padding: 0.58rem 0.94rem;
+  min-height: 2.55rem;
+}
+.pub-footer .pub-list {
+  padding-left: 0.35rem;
+  color: var(--muted);
+}
+.pub-footer .pub-primary,
+.pub-footer .pub-confirm {
+  font-weight: 600;
+  color: var(--bg);
+  background: var(--accent);
+  padding-inline: 1.26rem;
+}
+.pub-footer .pub-confirm {
+  background: var(--warn);
+}
+.pub-footer :is(.pub-primary, .pub-confirm):hover:not(:disabled) {
+  color: var(--bg);
+  background: color-mix(in srgb, var(--accent) 86%, var(--heading));
+}
+.pub-footer .pub-confirm:hover:not(:disabled) {
+  background: var(--warn);
+}
+.pub button:disabled {
+  opacity: 0.53;
+}
+.pub-status {
+  font-size: 0.87rem;
+  margin-top: 0.8rem;
+  justify-content: center;
+}
+.pub-status .lucide {
+  color: var(--accent);
+}
+.pub-entries > div {
+  padding: 0.83rem 0;
+}
+.pub-entries > div + div {
+  border-top: 1px solid var(--line);
+}
+.pub-entries > div > div:first-child {
+  min-width: 0;
+}
+.pub-entries strong {
+  display: block;
+  color: var(--heading);
+}
+.pub-entries p {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  margin-top: 0.18rem;
+}
+.pub-entries p .lucide {
+  width: 0.92rem;
+}
+.pub-qr {
+  text-align: center;
+  padding: 0.7rem;
+}
+.pub-qr img {
+  width: 14.5rem;
+  max-width: 100%;
+  display: block;
+  margin: 1.2rem auto;
+  border: 1px solid var(--line);
+  padding: 1.34rem;
+  background: white;
+  border-radius: 0.9rem;
+  image-rendering: pixelated;
+}
+.pub-preview {
+  max-height: 55vh;
+  overflow: auto;
+  line-height: 1.8;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.pub-preview h1 {
+  font-size: 1.4rem;
+  margin-top: 0;
+}
+.pub-preview h2 {
+  font-size: 1.18rem;
+}
+.pub-preview p {
+  font-size: inherit;
+  color: inherit;
+  margin: 0.82em 0;
+}
+.pub-preview img {
+  display: block;
+  max-width: 100%;
+  max-height: 15rem;
+  margin: auto;
+}
+.pub-preview pre,
+.pub-preview code {
+  background: var(--panel);
+  white-space: pre-wrap;
+}
+.pub-preview pre {
+  padding: 0.88rem;
+}
+.pub-preview blockquote {
+  margin: 0.88rem 0;
+  padding-left: 1rem;
+  border-left: 3px solid var(--border);
+}
+.pub-preview :is(th, td) {
+  padding: 0.3em 0.6em;
+  border: 1px solid var(--border);
+}
+.pub-preview mark {
+  color: inherit;
+  background: var(--mark);
+}

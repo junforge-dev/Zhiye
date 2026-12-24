@@ -1,0 +1,45 @@
+'use strict'
+const esc = (s) =>
+  s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
+const icon = (d) =>
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" aria-hidden="true"><path d="' +
+  d +
+  '"/></svg>'
+const brand =
+  '<span class="brand"><svg viewBox="0 0 30 32" aria-hidden="true"><path fill="currentColor" d="M2 6 21 1v24L2 30Z"/><path fill="var(--accent)" d="M9 7h19v24H9Z"/><path stroke="white" stroke-width="1.6" d="M13 13h11m-11 5h11m-11 5h6"/></svg>纸页</span>'
+function page(title, content, desc = '', tools = '') {
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${esc(title)} · 纸页</title><meta property="og:title" content="${esc(title)}"><meta property="og:type" content="article"><meta name="description" content="${esc(desc)}"><meta property="og:description" content="${esc(desc)}"><link rel="stylesheet" href="/zhiye-ui/read.css"><script src="/zhiye-ui/read.js" defer></script></head>
+ <body><header class="bar">${brand}<div class="tools">${tools}<button id="theme" title="切换明暗模式" aria-label="切换明暗模式">${icon('M21 13A9 9 0 0 1 11 3 9 9 0 1 0 21 13Z')}${icon('M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0Z')}</button></div><progress value="0" max="1"></progress></header>${content}</body></html>`
+}
+exports.article = ({ title, html, updatedAt }) => {
+  const first = html.match(/^\s*<h([12])>(.*?)<\/h\1>/is)
+  if (first && [title, esc(title)].includes(first[2].replace(/<[^>]*>/g, '').trim()))
+    html = html.slice(first[0].length)
+  const text = html
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  const date = new Intl.DateTimeFormat('zh-CN', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    timeZone: 'Asia/Shanghai',
+  }).format(new Date(updatedAt))
+  const minutes = Math.max(1, Math.ceil((text.match(/[\u3400-\u9fff]|[a-z0-9]+/gi) || []).length / 350))
+  return page(
+    title,
+    `<main id="top"><div class="mast"><h1>${esc(title)}</h1><div class="meta">${date}<i></i>阅读约 ${minutes} 分钟</div></div><article>${html}</article><footer class="end"><span>由纸页分享</span><a href="#top">返回顶部 ↑</a></footer></main><nav id="outline" hidden aria-label="文章目录"><strong>目录</strong></nav><dialog aria-label="图片预览"><button aria-label="关闭预览">×</button><img alt=""></dialog>`,
+    text.slice(0, 140),
+    `<button id="toc" aria-label="目录" aria-expanded="false" hidden>${icon('M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11')}目录</button>`,
+  )
+}
+exports.gone = () =>
+  page(
+    '分享已失效',
+    '<main class="notice"><h1>分享已失效</h1><p>链接有误、已过期或已被作者撤销。</p></main>',
+  )
+exports.locked = (error) =>
+  page(
+    '需要访问密码',
+    `<main class="notice"><h1>这篇文稿需要密码</h1><form action="unlock" method="post"><label for="pass">请输入分享者提供的访问密码</label><input id="pass" type="password" name="password" maxlength="128" required autocomplete="current-password">${error ? '<p role="alert">密码不正确，请重新输入。</p>' : ''}<button>阅读文稿</button></form></main>`,
+  )

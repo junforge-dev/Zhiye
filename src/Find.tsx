@@ -14,7 +14,13 @@ function makeIndex(article: HTMLElement) {
   let length = 0
   while ((node = walker.nextNode())) {
     const text = node as Text
-    if (!text.length || text.parentElement?.closest('.katex-mathml,button,script,style,[data-image-error]')) continue
+    if (
+      !text.length ||
+      text.parentElement?.closest(
+        '.katex-mathml,button,script,style,[data-image-error],[data-skip-find]',
+      )
+    )
+      continue
     nodes.push(text)
     starts.push(length)
     parts.push(text.data)
@@ -78,8 +84,10 @@ export function FindPanel({
       refresh((v) => v + 1)
     }
     document.addEventListener('paper-ready', update)
+    document.addEventListener('paper-index-changed', update)
     return () => {
       document.removeEventListener('paper-ready', update)
+      document.removeEventListener('paper-index-changed', update)
       clearHighlights()
       if (html) native('find', { text: '' }).catch(() => {})
     }

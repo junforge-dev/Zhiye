@@ -1,5 +1,8 @@
 import MarkdownIt from 'markdown-it'
-import { installLocalLinks } from './localLinks'
+import { parseDemoBlock, parseLocalFrame } from './demoBlock'
+import { installLocalLinks, typoraRoot } from './localLinks'
+import { diagramBlock } from './diagramSyntax'
+import { full as emoji } from 'markdown-it-emoji'
 import tasks from 'markdown-it-task-lists'
 import mark from 'markdown-it-mark'
 import sub from 'markdown-it-sub'
@@ -23,7 +26,7 @@ const md = new MarkdownIt({
     return ''
   },
 })
-md.use(cjk).use(mark).use(sub).use(sup).use(footnote).use(tasks)
+md.use(cjk).use(mark).use(sub).use(sup).use(footnote).use(tasks).use(emoji, { shortcuts: {} })
 const math = typeof katexPlugin === 'function' ? katexPlugin : (katexPlugin as any).default
 md.use(math, {
   throwOnError: false,
@@ -37,6 +40,10 @@ const rules = md.renderer.rules
 const originalFence = rules.fence!
 rules.fence = (tokens, i, opts, env, renderer) => {
   const lang = tokens[i].info.trim().split(/\s+/)[0]
+  // Complete standalone diagrams were extracted before Markdown rendering.
+  // Avoid dumping a half-written or nested Mermaid definition into the page.
+  if (lang.toLowerCase() === 'mermaid')
+    return '<div class="diagram-notice" role="status">无法显示图表，请检查 Mermaid 代码块是否完整且单独成段。</div>'
   const output = originalFence(tokens, i, opts, env, renderer)
   if (lang === 'math') return output
   return `<div class="codeframe"><div class="codebar"><span>${escape(lang || 'text')}</span><button class="copy" type="button">复制</button></div>${output}</div>`
@@ -70,15 +77,17 @@ function toc(headings: Heading[]) {
     '</nav>'
   )
 }
-function render(raw: string): RenderResult {
+function render(raw: string, demos: boolean): RenderResult {
   const text = raw.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
   const front = /^---[ \t]*\n([\s\S]+?)\n(?:---|\.\.\.)[ \t]*(?:\n|$)/.exec(text)
   const env = {}
-  const tokens = md.parse(front ? text.slice(front[0].length) : text, env)
+  const body = front ? text.slice(front[0].length) : text
+  const tokens = md.parse(body, env)
+  let lines: string[] | undefined
   const headings: Heading[] = []
   const slugs = new Map<string, number>()
   const tocs: number[] = []
-  const chunks: string[] = []
+  const chunks: RenderResult['chunks'] = []
   let chunk = front
     ? `<details class="front"><summary>文档信息</summary><pre>${escape(front[1])}</pre></details>`
     : ''
@@ -88,7 +97,7 @@ function render(raw: string): RenderResult {
     if (token.type === 'heading_open' && inline?.children) {
       const title =
         inline.children
-          .filter((c) => ['text', 'code_inline', 'math_inline', 'image'].includes(c.type))
+          .filter((c) => ['text', 'code_inline', 'math_inline', 'image', 'emoji'].includes(c.type))
           .map((c) => c.content)
           .join('')
           .trim() || inline.content
@@ -103,7 +112,8 @@ function render(raw: string): RenderResult {
       token.attrSet('id', id)
       headings.push({ level: Number(token.tag[1]), title, id })
     }
-    if (token.type === 'paragraph_open' && inline?.content.trim().toLowerCase() === '[toc]') tocs.push(i)
+    if (token.type === 'paragraph_open' && inline?.content.trim().toLowerCase() === '[toc]')
+      tocs.push(i)
     if (token.type === 'blockquote_open' && inline?.type === 'paragraph_open') {
       const children = tokens[i + 2]?.children
       const tag = children?.[0]?.content.match(/^\[!(NOTE|IMPORTANT|TIP|CAUTION|WARNING)\]\s*/i)
@@ -114,7 +124,8 @@ function render(raw: string): RenderResult {
         const icon = accentIcon[type] || accentIcon.warning
         children[0].type = 'html_inline'
         children[0].content = `<span class="callout-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${icon}"></path></svg>${accents[type]}</span>${escape(after)}`
-        if (!after && ['softbreak', 'hardbreak'].includes(children[1]?.type || '')) children.splice(1, 1)
+        if (!after && ['softbreak', 'hardbreak'].includes(children[1]?.type || ''))
+          children.splice(1, 1)
       }
     }
   }
@@ -129,6 +140,23 @@ function render(raw: string): RenderResult {
     htmlDepth = 0
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i]
+    if (!htmlDepth && t.level === 0 && (t.type === 'fence' || (demos && t.type === 'html_block'))) {
+      let block
+      if (t.type === 'html_block') block = parseLocalFrame(t, md.utils.unescapeAll)
+      else if (demos && t.info.trimStart().startsWith('zhiye-demo'))
+        block = parseDemoBlock(t, (lines ??= body.split('\n')))
+      else if (/^\s*(mermaid|flow(?:chart)?|sequence)\b/i.test(t.info))
+        block = diagramBlock(t, (lines ??= body.split('\n')))
+      if (block) {
+        if (i > start) chunk += md.renderer.render(tokens.slice(start, i), md.options, env)
+        if (chunk) chunks.push(chunk)
+        chunks.push(block)
+        count = 0
+        chunk = ''
+        start = i + 1
+        continue
+      }
+    }
     if (t.type === 'html_block') {
       for (const match of t.content.matchAll(
         /<(\/?)(?:details|div|section|table|figure)(?:\s[^<>]*)?>/gi,
@@ -148,11 +176,11 @@ function render(raw: string): RenderResult {
     }
   }
   if (chunk) chunks.push(chunk)
-  return { headings, chunks }
+  return { headings, chunks, imageRoot: typoraRoot(front?.[1]) }
 }
-self.onmessage = (event: MessageEvent<{ text: string }>) => {
+self.onmessage = (event: MessageEvent<{ text: string; demos: boolean }>) => {
   try {
-    self.postMessage(render(event.data.text))
+    self.postMessage(render(event.data.text, event.data.demos))
   } catch (error) {
     self.postMessage({ error: String(error) })
   }

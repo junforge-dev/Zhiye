@@ -1,0 +1,250 @@
+.app[data-annotations] {
+  --inspector: #fafafd;
+  --inspector-edge: #e5e6ee;
+}
+.app.cream[data-annotations] {
+  --inspector: #f8f3e9;
+  --inspector-edge: #e8dfd0;
+}
+.app.dark[data-annotations] {
+  --bg: #1c1d21;
+  --panel: #151619;
+  --field: #212227;
+  --raised: #292a31;
+  --line: #34353e;
+  --border: #464854;
+  --inspector: #191a1f;
+  --inspector-edge: #303139;
+  --text: #ebebef;
+  --heading: #fafafd;
+  --icon: #d6d7e0;
+  --muted: #babcc9;
+  --ink: #f3f3f7;
+  --accent: #bdb4ff;
+  --selected: #373554;
+  --quote: #2b2c40;
+  --mark: #6d5421;
+  --code: #25262e;
+}
+[data-annotations] main {
+  --toc-auto: clamp(232px, 26cqw, 324px);
+  --toc-right: 0px;
+}
+[data-annotations] .article :is(h1, h2) {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+[data-annotations] .article h1 {
+  margin-bottom: 0.76em;
+}
+[data-annotations] .article h2 {
+  margin: 1.23em 0 0.61em;
+}
+[data-annotations] .article :is(h1, h2, h3, h4, h5, h6) + h2 {
+  margin-top: 0.7em;
+}
+[data-annotations] .article > h2:first-child {
+  margin-top: 0;
+}
+[data-annotations] .article table {
+  margin: 1.4em 0 1.2em;
+}
+[data-annotations] .article :is(th, td) {
+  padding: 0.48em 1.18em;
+  min-width: 5.8em;
+}
+@container reading (min-width: 900px) {
+  [data-annotations] .article {
+    padding-top: 2.36em;
+  }
+}
+@container reading (min-width: 1100px) {
+  [data-annotations] .article :is(p, ul, ol, dl) {
+    margin-bottom: 1.04em;
+  }
+  [data-annotations] .article > p + p {
+    margin-top: 1.35em;
+  }
+  [data-annotations] .article blockquote :last-child,
+  [data-annotations] .article li > p:last-child {
+    margin-bottom: 0;
+  }
+}
+
+[data-annotations] .inline-outline {
+  top: var(--bar);
+  bottom: 0;
+  max-height: none;
+  container: inspector / inline-size;
+  padding: clamp(18px, 2.35cqw, 34px) clamp(12px, calc((var(--toc-width) - 208px) / 4), 25px);
+  background: var(--inspector);
+  border-left: 1px solid var(--inspector-edge);
+  font-size: clamp(14px, 1rem, 16px);
+}
+[data-annotations] .inline-outline .outline-head {
+  padding: 0 0 0 0.48em;
+  margin-bottom: 0.42em;
+  font-size: 1.06em;
+  gap: 0.24em;
+  align-items: flex-start;
+}
+[data-annotations] .inline-outline .outline-list {
+  margin: 0.45em 0.26em 0;
+}
+[data-annotations] .inline-outline .outline-list button {
+  padding-block: 0.56em;
+}
+[data-annotations] .outline-head .dock-outline {
+  width: 1.86em;
+  min-width: 1.86em;
+}
+[data-annotations] .outline-head > button:last-child {
+  margin-right: -0.42em;
+}
+[data-annotations] .inline-outline .ink-list {
+  scrollbar-gutter: auto;
+}
+[data-annotations] .inline-outline .ink-excerpt {
+  font-size: 1.06em;
+}
+[data-annotations] main[data-retracted] .inline-outline::before {
+  content: '';
+  position: absolute;
+  height: var(--bar);
+  bottom: 100%;
+  background: var(--inspector);
+  inset-inline: -1px 0;
+  border-left: 1px solid var(--inspector-edge);
+}
+[data-annotations] .reading-panel .outline-head {
+  margin-bottom: 0.4rem;
+}
+@container reading (max-width: 950px) {
+  [data-annotations] .inline-outline .outline-head {
+    font-size: 1em;
+  }
+  [data-annotations] .ink-tabs {
+    gap: 0.36em;
+  }
+  [data-annotations] .inline-outline .ink-item {
+    padding-block: 0.8em;
+  }
+  [data-annotations] .inline-outline .ink-library {
+    font-size: 0.9em;
+  }
+  [data-annotations] .inline-outline .ink-excerpt {
+    font-size: 1.05em;
+  }
+}
+
+[data-annotations] .search {
+  height: 2.61rem;
+  margin-top: 0.58rem;
+  border-radius: 0.7rem;
+}
+[data-annotations] .search input {
+  font-size: 0.98rem;
+}
+[data-annotations] .search .lucide {
+  stroke-width: 1.7;
+}
+[data-annotations] .section-title .library-name {
+  color: var(--ink);
+  font-size: 1rem;
+  font-weight: 530;
+}
+[data-annotations] aside[data-views] .view-buttons {
+  height: 2.63rem;
+}
+[data-annotations] .view-buttons button .lucide {
+  height: 1.35rem;
+  width: 1.35rem;
+  stroke-width: 1.73;
+}
+[data-annotations] .tree {
+  padding-inline: 0.84rem;
+}
+[data-annotations] .tree-row {
+  border-radius: 0.57rem;
+}
+[data-annotations] .tree-row .row-text {
+  font-size: 1rem;
+  letter-spacing: 0.012em;
+}
+[data-annotations] .tree-row .extension {
+  font-size: 0.94em;
+}
+[data-annotations] .tree-row .lucide:not(.disclosure) {
+  height: 1.22rem;
+  width: 1.22rem;
+  stroke-width: 1.7;
+}
+[data-annotations] .breadcrumb {
+  font-size: 1rem;
+}
+[data-annotations] .crumb-current {
+  font-weight: 560;
+}
+[data-annotations] header button.external {
+  font-size: 0.99em;
+}
+[data-annotations] header .outline-btn .lucide {
+  width: 1.35em;
+  height: 1.35em;
+}
+@container files (max-width: 259px) {
+  [data-annotations] .tree {
+    padding-inline: 0.52rem;
+  }
+  [data-annotations] .tree-row .row-text {
+    font-size: 0.95rem;
+  }
+  [data-annotations] .tree-row .lucide:not(.disclosure) {
+    width: 1.08rem;
+    height: 1.08rem;
+  }
+  [data-annotations] .view-buttons button .lucide {
+    height: 1.16rem;
+    width: 1.16rem;
+  }
+}
+
+[data-annotations] .article::selection,
+[data-annotations] .article ::selection {
+  color: var(--heading);
+  background: color-mix(in srgb, var(--accent) 26%, var(--bg));
+}
+@media screen and (forced-colors: none) {
+  [data-annotations] .article[data-ink-overlay]::selection,
+  [data-annotations] .article[data-ink-overlay] ::selection {
+    color: currentColor;
+    background-color: transparent;
+  }
+}
+[data-annotations] .ink-tools ::selection {
+  background: var(--selected);
+}
+[data-annotations] .article :is(.front, blockquote) + h2 {
+  margin-top: 1em;
+}
+[data-annotations] .ink-tabs small {
+  max-width: 3em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@container inspector (max-width: 252px) {
+  [data-annotations] .inline-outline .ink-tabs {
+    gap: 0.36em;
+  }
+  [data-annotations] .inline-outline .ink-filter button {
+    padding-inline: 0.54em;
+  }
+  [data-annotations] .inline-outline .ink-tabs button {
+    padding-inline: 0.34em;
+    gap: 0.26em;
+  }
+  [data-annotations] .inline-outline .outline-head {
+    font-size: 1em;
+    gap: 0.12em;
+  }
+}

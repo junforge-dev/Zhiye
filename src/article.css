@@ -1,15 +1,15 @@
 main {
   --body-font: 'Helvetica Neue', 'PingFang SC', 'Hiragino Sans GB', sans-serif;
-  --measure: 75%;
-  --limit: 47em;
+  --measure-limit: 46em;
+  --measure-inset: 4%;
 }
 main[data-measure='narrow'] {
-  --measure: 66%;
-  --limit: 36em;
+  --measure-limit: 34em;
+  --measure-inset: 9%;
 }
 main[data-measure='wide'] {
-  --measure: 88%;
-  --limit: 59em;
+  --measure-limit: 100%;
+  --measure-inset: 0%;
 }
 main[data-font='serif'] {
   --body-font: Georgia, 'Songti SC', 'STSong', serif;
@@ -38,11 +38,31 @@ main[data-font='kai'] {
   min-width: 0;
   container: page / inline-size;
 }
+/* Only the visible dock reduces the sheet. The article and ink overlay
+   share coordinates. Vertical rhythm stays tied to the reading window. */
+main[data-outline-space='true'] .reading-sheet {
+  margin-inline-end: calc(var(--toc-width) + var(--toc-right));
+}
+/* Keep prose surfaces independent from the app's selection colors. */
+.cream .article {
+  --link: #246562;
+  --positive: #356d56;
+}
+.dark .article {
+  --link: #8ecbf5;
+  --positive: #7ad6ba;
+}
 .article {
+  --link: #1967a0;
+  --positive: #13725e;
+  --paper-soft: color-mix(in srgb, var(--text) 4.5%, var(--bg));
+  --paper-rule: color-mix(in srgb, var(--text) 14%, var(--bg));
+  --paper-hover: color-mix(in srgb, var(--text) 7%, var(--bg));
   --mono: 'SFMono-Regular', Menlo, Consolas, 'PingFang SC', monospace;
-  --natural-width: clamp(min(32em, 100% - 4rem), var(--measure), var(--limit));
-  width: var(--natural-width);
-  max-width: calc(100% - 4rem);
+  /* Leave room for margin comments even when filling the sheet. */
+  --page-edge: clamp(24px, 2.6cqw, 48px);
+  --inset: calc(var(--page-edge) + var(--measure-inset));
+  width: min(var(--measure-limit), 100% - 2 * var(--inset));
   margin-inline: auto;
   padding: 1.85em 0 max(22vh, 5em);
   font: 400 var(--size)/var(--leading) var(--body-font);
@@ -72,7 +92,7 @@ main[data-font='kai'] {
 }
 .article h1,
 .article h2 {
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--paper-rule);
   padding-bottom: 0.29em;
 }
 .article h1 {
@@ -155,7 +175,7 @@ main[data-font='kai'] {
   height: 1px;
   margin: 1.9em 0;
   border: 0;
-  background: var(--line);
+  background: var(--paper-rule);
 }
 .article :is(ul, ol) {
   padding-left: 1.47em;
@@ -166,7 +186,7 @@ main[data-font='kai'] {
   text-wrap: pretty;
 }
 .article li::marker {
-  color: var(--accent);
+  color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 .article li > ul,
@@ -189,21 +209,21 @@ main[data-font='kai'] {
 .article input[type='checkbox'] {
   font-size: inherit;
   margin: 0 0.22em 0 -1.54em;
-  accent-color: var(--accent);
+  accent-color: var(--positive);
   height: 0.97em;
   width: 0.97em;
   vertical-align: middle;
   opacity: 1;
   appearance: none;
-  background: var(--field);
-  border: 1.5px solid var(--border);
+  background: transparent;
+  border: 1.5px solid color-mix(in srgb, var(--text) 46%, var(--bg));
   border-radius: 0.24em;
   display: inline-grid;
   place-content: center;
 }
 .article input[type='checkbox']:checked {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--positive);
+  border-color: var(--positive);
 }
 .article input[type='checkbox']:checked:after {
   content: '';
@@ -216,32 +236,23 @@ main[data-font='kai'] {
 }
 .article blockquote {
   margin: 1em 0;
-  padding: 0.58em 1.45em;
-  border-left: 0.2em solid var(--accent);
-  border-radius: 0.19em 0.37em 0.37em 0.19em;
-  color: color-mix(in srgb, var(--text) 89%, var(--accent));
-  background: var(--quote);
+  padding: 0.18em 0 0.18em 1em;
+  border-left: 0.17em solid color-mix(in srgb, var(--text) 29%, var(--bg));
+  color: color-mix(in srgb, var(--text) 82%, var(--bg));
 }
-.article blockquote:not(.callout) > p:only-child {
-  font-style: italic;
-  text-wrap: balance;
-}
-.article blockquote :last-child {
+.article blockquote > :last-child {
   margin-bottom: 0;
 }
-.article blockquote :first-child {
+.article blockquote > :first-child {
   margin-top: 0;
-}
-.article blockquote blockquote {
-  background: var(--hover);
-  font-size: 0.97em;
 }
 .article blockquote + h2 {
   margin-top: 0.75em;
 }
 .article .callout {
-  --tint: var(--accent);
-  --mix: 7%;
+  --tint: #964169;
+  --mix: 5%;
+  border-radius: 0.18em 0.48em 0.48em 0.18em;
   position: relative;
   padding: 0.85em 1.18em;
   border-left-color: var(--tint);
@@ -255,13 +266,14 @@ main[data-font='kai'] {
   --tint: #107659;
 }
 .article .callout.warning {
-  --tint: #a46500;
+  --tint: #905803;
 }
 .article .callout.caution {
   --tint: #bf3642;
 }
 .dark .article .callout {
-  --mix: 11%;
+  --tint: #ee9ac1;
+  --mix: 8%;
 }
 .dark .article .callout.note {
   --tint: #80baff;
@@ -290,8 +302,8 @@ main[data-font='kai'] {
   width: 1.12em;
 }
 .article kbd {
-  background: var(--code);
-  border: 1px solid var(--border);
+  background: var(--paper-soft);
+  border: 1px solid var(--paper-rule);
   border-bottom-width: 2px;
   padding: 0.1em 0.36em;
   border-radius: 0.28em;
@@ -300,13 +312,17 @@ main[data-font='kai'] {
 }
 .article :not(pre) > code {
   font: 450 0.86em/1.5 var(--mono);
-  color: color-mix(in srgb, var(--accent) 70%, var(--text));
+  color: inherit;
   letter-spacing: 0;
-  border-radius: 0.28em;
-  padding: 0.15em 0.33em;
-  background: var(--inline);
+  border-radius: 0.18em;
+  padding: 0.09em 0.33em;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
+}
+/* Let an explicit Markdown highlight cover the entire phrase. */
+.article mark code {
+  background: transparent;
 }
 .article .codeframe,
 .article pre {
@@ -314,10 +330,10 @@ main[data-font='kai'] {
   border-radius: 0.54em;
   overflow: hidden;
   letter-spacing: 0;
-  background: var(--code);
+  background: var(--paper-soft);
 }
 .article .codeframe {
-  border: 1px solid var(--line);
+  border: 1px solid var(--paper-rule);
 }
 .article pre {
   overflow: auto;
@@ -359,11 +375,11 @@ main[data-font='kai'] {
   font-size: 0.95em;
 }
 .article .codebar button:hover {
-  color: var(--accent);
+  color: var(--link);
 }
 .article .hljs-comment,
 .article .hljs-quote {
-  color: #65728a;
+  color: #5e697b;
   font-style: italic;
 }
 .article :is(.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-type, .hljs-tag) {
@@ -403,13 +419,13 @@ main[data-font='kai'] {
   max-width: 100%;
   margin: 1.16em 0 1.37em;
   border-radius: 0.52em;
-  border: 1px solid var(--border);
+  border: 1px solid var(--paper-rule);
   border-spacing: 0;
   font-size: 0.94em;
   line-height: 1.55;
 }
 .article thead {
-  background: var(--code);
+  background: var(--paper-soft);
   text-align: left;
 }
 .article th {
@@ -425,17 +441,17 @@ main[data-font='kai'] {
   white-space: normal;
 }
 .article :is(th, td) + :is(th, td) {
-  border-left: 1px solid var(--line);
+  border-left: 1px solid var(--paper-rule);
 }
 .article tbody tr + tr td,
 .article thead + tbody tr:first-child td {
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--paper-rule);
 }
 .article tbody tr:nth-child(even) {
-  background: color-mix(in srgb, var(--code) 48%, transparent);
+  background: color-mix(in srgb, var(--paper-soft) 48%, transparent);
 }
 .article tbody tr:hover {
-  background: var(--quote);
+  background: var(--paper-hover);
 }
 .article img {
   max-width: 100%;
@@ -456,9 +472,9 @@ main[data-font='kai'] {
   max-width: 100%;
   overflow-wrap: anywhere;
   padding: 0.38em 0.8em;
-  border: 1px dashed var(--border);
+  border: 1px dashed var(--paper-rule);
   border-radius: 0.44em;
-  background: var(--hover);
+  background: var(--paper-soft);
   color: var(--muted);
   font-size: 0.86em;
   cursor: help;
@@ -482,10 +498,24 @@ main[data-font='kai'] {
 }
 .article summary {
   cursor: pointer;
-  color: var(--accent);
+  color: var(--link);
   font-weight: 550;
 }
-.article details[open] summary {
+.article details:not(.front) {
+  padding: 0.56em 0.9em;
+  border: 1px solid var(--paper-rule);
+  border-radius: 0.52em;
+}
+.article details:not(.front) > summary {
+  color: var(--heading);
+}
+.article details:not(.front) > summary::marker {
+  color: var(--muted);
+}
+.article details:not(.front) > :last-child {
+  margin-bottom: 0;
+}
+.article details[open] > summary {
   margin-bottom: 0.6em;
 }
 .article .front {
@@ -553,28 +583,14 @@ main[data-font='kai'] {
   margin-left: 3em;
 }
 
-@container page (max-width: 895px) {
+@container reading (max-width: 754px) {
   .article {
-    width: min(85%, var(--limit));
-    max-width: calc(100% - 4rem);
-  }
-  main[data-measure='wide'] .article {
-    width: 93%;
-  }
-}
-@container page (max-width: 754px) {
-  .article {
-    width: min(88%, var(--limit));
     padding-top: 1.6em;
   }
 }
-@container page (max-width: 600px) {
-  .article,
-  main[data-measure='wide'] .article {
-    width: auto;
-    max-width: none;
-    padding: 1.4rem 1.35rem 5em;
-    font-size: var(--size);
+@container reading (max-width: 600px) {
+  .article {
+    padding-block: 1.4rem 5em;
     line-height: max(1.62, var(--leading));
   }
   .article h1 {
@@ -592,19 +608,6 @@ main[data-font='kai'] {
   .article :is(ul, ol) {
     padding-left: 1.36em;
   }
-}
-
-/* Use existing paper margins first. Only explicit pin/unpin may change the
-   measure. Temporarily folding the pinned outline leaves the column intact. */
-main[data-outline-space='true'] .article {
-  --gutter: clamp(20px, 2cqw, 32px);
-  --usable: calc(100% - var(--toc-width) - var(--toc-right) - 2 * var(--gutter));
-  --column: min(var(--natural-width), var(--usable));
-  width: var(--column);
-  margin-inline-start: min(
-    (100% - var(--column)) / 2,
-    var(--usable) - var(--column) + var(--gutter)
-  );
 }
 
 [data-platform='windows'] main {

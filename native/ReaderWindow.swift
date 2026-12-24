@@ -1,4 +1,21 @@
 import AppKit
+import WebKit
+
+// Resolve underlay colors in the reader's appearance. On some macOS versions
+// WebKit snapshots a dynamic color using the desktop's light/dark setting.
+final class ReaderWebView: WKWebView {
+  func syncUnderlay() {
+    guard let window else { return }
+    effectiveAppearance.performAsCurrentDrawingAppearance {
+      underPageBackgroundColor = window.backgroundColor.usingColorSpace(.sRGB)
+    }
+  }
+
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    syncUnderlay()
+  }
+}
 
 // Keep the real macOS window buttons over one full-width reading surface.
 // Only non-interactive rectangles reported by the main page can move the window.
@@ -9,15 +26,48 @@ final class ReaderWindow: NSWindow {
   private var lastDirection: Bool?
   var trackHTML = false { didSet { if !trackHTML { lastDirection = nil } } }
 
+  // The empty unified toolbar aligns the traffic lights with the reading
+  // header in a normal window. AppKit otherwise detaches this empty row
+  // when the system title bar is revealed in full screen.
+  private let windowedToolbar = NSToolbar(identifier: "PaperWindowBar")
+
   func setUpTitlebar() {
     titleVisibility = .hidden
     titlebarAppearsTransparent = true
     titlebarSeparatorStyle = .none
     toolbarStyle = .unified
-    let controls = NSToolbar(identifier: "PaperWindowBar")
-    controls.allowsUserCustomization = false
-    toolbar = controls
+    windowedToolbar.allowsUserCustomization = false
+    toolbar = windowedToolbar
     tabbingMode = .disallowed
+  }
+
+  func setFullScreenChrome(_ full: Bool) {
+    if full {
+      hideControls(false)
+      toolbar = nil
+    } else if toolbar == nil {
+      toolbar = windowedToolbar
+      contentView?.superview?.layoutSubtreeIfNeeded()
+    }
+  }
+
+  // Match .app, .app.cream and .app.dark even while the web view is
+  // resizing or the system is compositing a separate full-screen title bar.
+  func applyTheme(_ theme: String?) {
+    switch theme {
+    case "dark": appearance = NSAppearance(named: .darkAqua)
+    case "system": appearance = nil
+    default: appearance = NSAppearance(named: .aqua)
+    }
+    if theme == "cream" {
+      backgroundColor = NSColor(srgbRed: 252 / 255, green: 248 / 255, blue: 239 / 255, alpha: 1)
+    } else {
+      backgroundColor = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+          ? NSColor(srgbRed: 28 / 255, green: 29 / 255, blue: 33 / 255, alpha: 1)
+          : .white
+      }
+    }
   }
 
   private var buttonsHidden = false

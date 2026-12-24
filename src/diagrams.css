@@ -1,0 +1,110 @@
+.article .codeframe.diagram {
+  background: var(--bg);
+  border-color: var(--paper-rule);
+}
+.article .diagram .codebar {
+  padding: 0.5em 0.8em 0.5em 1.1em;
+  border-bottom: 1px solid var(--paper-rule);
+  background: var(--paper-soft);
+  gap: 0.25rem;
+  flex-wrap: wrap;
+}
+.article .diagram .codebar span {
+  font:
+    550 1em/1.5 -apple-system,
+    'PingFang SC',
+    sans-serif;
+  margin-right: auto;
+}
+.article .diagram [hidden] {
+  display: none;
+}
+.article .diagram .diagram-fit[aria-pressed='true'] {
+  background: var(--selected);
+  color: var(--accent);
+  font-weight: 550;
+}
+.article .diagram button:focus-visible {
+  outline-offset: 0;
+}
+.diagram-stage {
+  position: relative;
+}
+.diagram-stage .diagram-step {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  transform: translateY(-50%);
+  left: 0.45rem;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--raised);
+  box-shadow: 0 1px 6px #15143528;
+  border: 1px solid var(--paper-rule);
+  color: var(--icon);
+}
+.diagram-stage .diagram-step:last-child {
+  left: auto;
+  right: 0.45rem;
+}
+.diagram-stage .diagram-step:hover {
+  color: var(--heading);
+  background: var(--paper-hover);
+}
+.diagram-stage .diagram-step::after {
+  content: '';
+  width: 0.48rem;
+  height: 0.48rem;
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+  transform: translateX(12%) rotate(-135deg);
+}
+.diagram-stage .diagram-step:last-child::after {
+  transform: translateX(-12%) rotate(45deg);
+}
+.diagram-view {
+  padding: 0.8em;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  text-align: center;
+}
+.article .diagram-view img {
+  display: block;
+  margin: 0 auto;
+  max-width: 100%;
+  height: auto;
+}
+.article .diagram[data-natural] .diagram-view img {
+  max-width: none;
+}
+.diagram-view[role='status'] {
+  color: var(--muted);
+  font-size: 0.86em;
+  padding: 1.1em;
+}
+.article .diagram:not(.diagram-error) .diagram-view[role='status'] {
+  display: grid;
+  place-content: center;
+  min-height: 8rem;
+}
+.diagram-notice {
+  color: var(--muted);
+  font-size: 0.9em;
+  border-radius: 0.5em;
+  line-height: 1.6;
+}
+.diagram-notice,
+.diagram-error .diagram-view {
+  text-align: left;
+  padding: 0.75em 1.2em;
+  background: var(--paper-soft);
+}
+.photo-scroller img[data-diagram] {
+  box-sizing: border-box;
+  background: var(--bg);
+  padding: 1em;
+  border-radius: 0.5em;
+}

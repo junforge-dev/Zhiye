@@ -1,3 +1,5 @@
+import type { DemoBlock } from './demoBlock'
+import type { DiagramBlock } from './diagramSyntax'
 import { windows, postWindows } from './platform'
 
 export type ReadingStyle = {
@@ -20,22 +22,30 @@ export const initialStyle: ReadingStyle = {
 export const defaults = ['asset', 'assets', '*.assets', '*.asset', 'node_modules']
 export interface Layout {
   sidebarWidth: number
+  outlineWidth: number
   fixedTitle: boolean
   dockOutline: boolean
+  outlineFolded: boolean
 }
 export const initialLayout: Layout = {
   sidebarWidth: 0,
+  outlineWidth: 0,
   fixedTitle: true,
   dockOutline: false,
+  outlineFolded: false,
 }
 export type WindowChrome = { leading: number; height: number }
 export interface Library {
   id: string
   name: string
   root: string
+  reviewKey?: string
   demo: boolean
   fullScreen?: boolean
   files: string[]
+  movedFrom?: string
+  movedTo?: string
+  unreadable?: string[]
   filters: string[]
   layout?: Partial<Layout>
   style: Partial<ReadingStyle>
@@ -49,7 +59,8 @@ export interface Heading {
   id: string
 }
 export interface RenderResult {
-  chunks: string[]
+  chunks: (string | DemoBlock | DiagramBlock)[]
+  imageRoot?: string
   headings: Heading[]
 }
 export interface Page {
@@ -110,6 +121,10 @@ declare global {
       }
     }
     paperChrome?: WindowChrome
+    paperSharing?: boolean
+    paperInlineDemos?: boolean
+    paperAnnotations?: boolean
+    paperReviews?: boolean
     paperEvent?: (action: string, value?: string) => void
   }
 }
@@ -154,7 +169,7 @@ const samples = [
   '旅行日记',
   '随笔',
 ]
-export function indexNotes(lib: Library) {
+export function indexNotes(lib: Pick<Library, 'files' | 'demo'>) {
   const folders = new Map<string, FileEntry>()
   const roots: FileEntry[] = []
   const searchable: FileEntry[] = []

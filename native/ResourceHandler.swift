@@ -6,9 +6,14 @@ final class ResourceHandler: NSObject, WKURLSchemeHandler {
   // Only reload a web note when one of the local files it requested changes.
   // This set is confined to the main queue and reset on navigation.
   private var webPage: String?
+  private var loadedPage: (path: String, query: String)?
+  func loaded(_ path: String, version: Int) -> Bool {
+    loadedPage?.path == path && loadedPage?.query == "v=\(version)"
+  }
   private var dependencies = Set<String>()
   func resetPage() {
     webPage = nil
+    loadedPage = nil
     dependencies.removeAll(keepingCapacity: true)
   }
   func affectedPage(_ paths: [String]) -> String? {
@@ -84,6 +89,11 @@ final class ResourceHandler: NSObject, WKURLSchemeHandler {
         guard self.active.remove(token) != nil else { return }
         switch result {
         case .success(let (response, data)):
+          // The same iframe load event also fires for the fallback error page.
+          // Only a successful document response counts as an actual refresh.
+          if documentTypes.contains(url.pathExtension.lowercased()), let query = url.query {
+            self.loadedPage = (path, query)
+          }
           task.didReceive(response)
           task.didReceive(data)
           task.didFinish()

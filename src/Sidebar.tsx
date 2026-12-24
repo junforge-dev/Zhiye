@@ -1,3 +1,5 @@
+import { hasReviews, type Reviews } from './useReviews'
+import { ReviewQueue } from './ReviewPane'
 import { windows, shortcut } from './platform'
 import {
   useMemo,
@@ -7,6 +9,8 @@ import {
   useState,
   useDeferredValue,
   type KeyboardEvent,
+  type Dispatch,
+  type SetStateAction,
   type MouseEvent,
   type CSSProperties,
 } from 'react'
@@ -24,6 +28,7 @@ import {
   Star,
   History,
   Files,
+  Repeat2,
   TextSearch,
   FileSearch,
   Trash2,
@@ -32,6 +37,7 @@ import {
 import type { Reading } from './reading'
 import { useBodySearch, type SearchRow } from './search'
 import { useSearchInput } from './useSearchInput'
+import { toggleFolder, visibleRows } from './noteTree'
 import { SidebarGrip } from './Layout'
 import { ancestors, isHTML, normalized, type Index, type FileEntry, type Menu } from './model'
 
@@ -40,9 +46,11 @@ type SideProps = {
   id: string
   revision: number
   reading: Reading
+  reviews: Reviews
   active: string
   name: string
-  demo: boolean
+  expanded: Set<string>
+  setExpanded: Dispatch<SetStateAction<Set<string>>>
   refreshing: boolean
   hide: boolean
   resize: (width: number) => void
@@ -56,10 +64,12 @@ export function Sidebar({
   idx,
   id,
   reading,
+  reviews,
   revision,
   active,
   name,
-  demo,
+  expanded,
+  setExpanded,
   refreshing,
   hide,
   resize,
@@ -69,16 +79,35 @@ export function Sidebar({
   context,
   contextPath,
 }: SideProps) {
-  const [expanded, setExpanded] = useState<Set<string>>(
-    () => new Set([...ancestors(active), ...(demo ? ['读书笔记', '技术手记'] : [])]),
-  )
-  const { field, text: keyword, setText: setKeyword, handlers } = useSearchInput()
+  const ordinary = useSearchInput()
+  const lookup = useSearchInput()
+  const topics = useSearchInput()
+  const reviewing = reviews.reviewing
+  const {
+    field,
+    text: keyword,
+    setText: setKeyword,
+    handlers,
+  } = reviews.inspecting ? lookup : ordinary
+  const [normalBody, setNormalBody] = useState(false)
+  const [lookupBody, setLookupBody] = useState(true)
+  const body = reviews.inspecting ? lookupBody : normalBody
+  const setBody = reviews.inspecting ? setLookupBody : setNormalBody
+  useLayoutEffect(() => {
+    if (!reviews.inspecting) return
+    lookup.setText(reviews.lookup)
+    setLookupBody(true)
+    lookup.field.current?.focus()
+    lookup.field.current?.select()
+  }, [reviews.inspecting, reviews.lookup, id])
+  useLayoutEffect(() => {
+    if (!reviewing) topics.setText('')
+  }, [reviewing])
   const [view, setView] = useState<'files' | 'favorites' | 'recent'>('files')
-  const [body, setBody] = useState(false)
   const query = keyword.trim()
   const searching = !!query || body
   const flat = searching || view !== 'files'
-  const bodyResults = useBodySearch(id, idx, body ? query : '', revision)
+  const bodyResults = useBodySearch(id, idx, body && !reviewing ? query : '', revision)
   const favorites = useMemo(() => new Set(reading.favorites), [reading.favorites])
   const resetSearch = () => {
     setKeyword('')
@@ -87,10 +116,15 @@ export function Sidebar({
   }
   const focus = () => field.current?.focus()
   useEffect(() => {
-    const search = (e: Event) => setBody(Boolean((e as CustomEvent).detail))
+    const search = (e: Event) => {
+      if (reviewing) {
+        topics.field.current?.focus()
+        topics.field.current?.select()
+      } else setBody(Boolean((e as CustomEvent).detail))
+    }
     document.addEventListener('paper-search', search)
     return () => document.removeEventListener('paper-search', search)
-  }, [])
+  }, [setBody, reviewing])
   const term = useDeferredValue(normalized(query))
   const [cursor, setCursor] = useState(-1)
   const tree = useRef<HTMLDivElement>(null)
@@ -107,15 +141,7 @@ export function Sidebar({
         view === 'favorites' ? reading.favorites : reading.recent.map((item) => item.path)
       return paths.flatMap((path) => idx.byPath.get(path) || [])
     }
-    const list: FileEntry[] = []
-    function walk(nodes: FileEntry[]) {
-      for (const node of nodes) {
-        list.push(node)
-        if (node.children && expanded.has(node.path)) walk(node.children)
-      }
-    }
-    walk(idx.roots)
-    return list
+    return visibleRows(idx.roots, expanded)
   }, [idx, expanded, term, body, bodyResults.rows, view, reading])
 
   useLayoutEffect(() => {
@@ -142,7 +168,7 @@ export function Sidebar({
       return new Set([...current, ...parents])
     })
     setCursor(-1)
-  }, [active])
+  }, [active, refreshing])
   useLayoutEffect(() => {
     if (!tree.current) return
     tree.current.scrollTop = 0
@@ -163,23 +189,20 @@ export function Sidebar({
       reveal.current = ''
       return
     }
-    if (active === reveal.current) return
+    // A bulk import can move the same selected path beyond the virtual rows.
+    // Recheck it on an explicit refresh, leaving searches and other views alone.
+    if (active === reveal.current && !refreshing) return
     const index = rows.findIndex((x) => x.path === active)
     if (index >= 0) {
       assure(index)
       reveal.current = active
     }
-  }, [hide, active, rows, flat, unit, height])
+  }, [hide, active, rows, flat, unit, height, refreshing])
 
   function select(item: SearchRow) {
     if (!item) return
     if (item.children) {
-      setExpanded((old) => {
-        const next = new Set(old)
-        if (next.has(item.path)) next.delete(item.path)
-        else next.add(item.path)
-        return next
-      })
+      setExpanded((old) => toggleFolder(old, item.path))
     } else {
       open(item.path, item.snippet ? query : undefined)
     }
@@ -242,12 +265,13 @@ export function Sidebar({
   const activeRow = cursor >= start && cursor < end ? 'note-row-' + cursor : undefined
 
   const searchField = (
-    <label className="search">
+    <label className="search" key={reviews.inspecting ? 'lookup' : 'notes'}>
       <Search />
       <input
         id="query"
         ref={field}
         {...handlers}
+        defaultValue={keyword}
         spellCheck={false}
         autoComplete="off"
         placeholder={body ? '搜索 Markdown 正文' : windows ? '搜索笔记' : '搜索文件名或路径'}
@@ -275,8 +299,103 @@ export function Sidebar({
       )}
     </label>
   )
+  function pick(id: string) {
+    reviews.select(id)
+    if (matchMedia('(max-width: 840px)').matches) act('sidebar')
+  }
+  function changeView(value: typeof view) {
+    setView(value)
+    if (hasReviews) resetSearch()
+    if (reviewing) act('reviewExit')
+  }
+  const controls = (
+    <div className="library-views view-buttons" role="group" aria-label="切换清单">
+      {(
+        [
+          ['files', '文件', Files],
+          ['favorites', '收藏', Star],
+          ['recent', '最近', History],
+        ] as const
+      ).map(([value, label, Icon]) => (
+        <button
+          key={value}
+          className={'show-' + value}
+          title={label}
+          aria-label={label}
+          aria-pressed={!reviewing && view === value}
+          onClick={() => changeView(value)}
+        >
+          <Icon />
+        </button>
+      ))}
+      <button
+        className="show-reviews"
+        aria-label="复习"
+        aria-pressed={reviewing}
+        onClick={() => act('reviewToggle')}
+        title={
+          '复习' +
+          (reviews.groups.due.length ? ' · ' + reviews.groups.due.length + ' 条待复习' : '') +
+          '  ⇧ ⌘ R'
+        }
+      >
+        <Repeat2 />
+        {reviews.groups.due.length > 0 && (
+          <span className="review-count" aria-label={reviews.groups.due.length + ' 条待复习'}>
+            {reviews.groups.due.length > 99 ? '99+' : reviews.groups.due.length}
+          </span>
+        )}
+      </button>
+    </div>
+  )
+  const reviewSearch = (
+    <label className="search" key="review">
+      <Search />
+      <input
+        id="query"
+        ref={topics.field}
+        {...topics.handlers}
+        defaultValue={topics.text}
+        spellCheck={false}
+        placeholder="搜索标题或问题"
+        aria-label="搜索复习标题或问题"
+        aria-controls="review-queue"
+        autoComplete="off"
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            e.stopPropagation()
+            if (topics.text) topics.setText('')
+            else e.currentTarget.blur()
+          } else if (e.key === 'Enter') {
+            e.preventDefault()
+            document.querySelector<HTMLButtonElement>('.review-queue .topic-row')?.click()
+          }
+        }}
+      />
+      {topics.text ? (
+        <button
+          aria-label="清空搜索"
+          onClick={() => {
+            topics.setText('')
+            topics.field.current?.focus()
+          }}
+        >
+          <X />
+        </button>
+      ) : (
+        <kbd>⌘ K</kbd>
+      )}
+    </label>
+  )
   return (
-    <aside id="files" className={hide ? 'hide' : ''} aria-label="笔记文件栏" inert={hide}>
+    <aside
+      id="files"
+      data-views={hasReviews || undefined}
+      data-review={reviewing || undefined}
+      className={hide ? 'hide' : ''}
+      aria-label={reviewing ? '复习侧栏' : '笔记文件栏'}
+      inert={hide}
+    >
       <div className="sidebar-top">
         {windows ? searchField : <span className="stretch" />}
         <button
@@ -287,91 +406,120 @@ export function Sidebar({
           <PanelLeft />
         </button>
       </div>
-      {!windows && searchField}
-      <div className="section-title">
-        <span className="library-name truncate" title={name}>
-          {name}
-        </span>
-        <span className="stretch" />
-        <button
-          className="open-folder"
-          title={`打开文件夹  ${shortcut('O')}`}
-          aria-label="打开文件夹"
-          onClick={() => act('choose')}
+      {!windows && (reviewing ? reviewSearch : searchField)}
+      {hasReviews && controls}
+      {reviewing && <ReviewQueue reviews={reviews} query={topics.text} pick={pick} />}
+      {!reviewing && (
+        <div className="section-title">
+          {hasReviews ? (
+            <button
+              className="open-folder folder-title"
+              aria-label="打开文件夹"
+              onClick={() => act('choose')}
+              title={name + ' · 打开文件夹  ⌘ O'}
+            >
+              <span className="library-name truncate">{name}</span>
+              <ChevronDown />
+            </button>
+          ) : (
+            <span className="library-name truncate" title={name}>
+              {name}
+            </span>
+          )}
+          <span className="stretch" />
+          {!hasReviews && (
+            <button
+              className="open-folder"
+              title={`打开文件夹  ${shortcut('O')}`}
+              aria-label="打开文件夹"
+              onClick={() => act('choose')}
+            >
+              <FolderOpen />
+            </button>
+          )}
+          <button
+            className="refresh-library"
+            aria-label="刷新笔记库"
+            aria-busy={refreshing}
+            disabled={refreshing}
+            title={`刷新笔记库和当前笔记  ${shortcut('R')}`}
+            onClick={() => act('reload')}
+          >
+            <RefreshCw />
+          </button>
+          <button
+            title="隐藏目录"
+            aria-label="隐藏目录"
+            onClick={() => toggle('filters')}
+            data-popup
+          >
+            <ListFilter />
+          </button>
+        </div>
+      )}
+      {!reviewing && (!hasReviews || searching) && (
+        <div
+          className="library-views"
+          role="group"
+          aria-label={searching ? '搜索范围' : '笔记列表'}
         >
-          <FolderOpen />
-        </button>
-        <button
-          className="refresh-library"
-          aria-label="刷新笔记库"
-          aria-busy={refreshing}
-          disabled={refreshing}
-          title={`刷新笔记库和当前笔记  ${shortcut('R')}`}
-          onClick={() => act('reload')}
-        >
-          <RefreshCw />
-        </button>
-        <button title="隐藏目录" aria-label="隐藏目录" onClick={() => toggle('filters')} data-popup>
-          <ListFilter />
-        </button>
-      </div>
-      <div className="library-views" role="group" aria-label={searching ? '搜索范围' : '笔记列表'}>
-        {searching ? (
-          <>
-            <button
-              className="search-names"
-              aria-pressed={!body}
-              onClick={() => {
-                setBody(false)
-                focus()
-              }}
-            >
-              <FileSearch />
-              文件名
-            </button>
-            <button
-              className="search-body"
-              aria-pressed={body}
-              title={`搜索 Markdown 正文  ${shortcut('Shift+F')}`}
-              onClick={() => {
-                setBody(true)
-                focus()
-              }}
-            >
-              <TextSearch />
-              正文
-            </button>
-          </>
-        ) : (
-          <>
-            <button
-              className="show-files"
-              aria-pressed={view === 'files'}
-              onClick={() => setView('files')}
-            >
-              <Files />
-              文件
-            </button>
-            <button
-              className="show-favorites"
-              aria-pressed={view === 'favorites'}
-              onClick={() => setView('favorites')}
-            >
-              <Star />
-              收藏
-            </button>
-            <button
-              className="show-recent"
-              aria-pressed={view === 'recent'}
-              onClick={() => setView('recent')}
-            >
-              <History />
-              最近
-            </button>
-          </>
-        )}
-      </div>
-      {body && bodyResults.progress && (
+          {searching ? (
+            <>
+              <button
+                className="search-names"
+                aria-pressed={!body}
+                onClick={() => {
+                  setBody(false)
+                  focus()
+                }}
+              >
+                <FileSearch />
+                文件名
+              </button>
+              <button
+                className="search-body"
+                aria-pressed={body}
+                title={`搜索 Markdown 正文  ${shortcut('Shift+F')}`}
+                onClick={() => {
+                  setBody(true)
+                  focus()
+                }}
+              >
+                <TextSearch />
+                正文
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                className="show-files"
+                aria-pressed={view === 'files'}
+                onClick={() => setView('files')}
+              >
+                <Files />
+                文件
+              </button>
+              <button
+                className="show-favorites"
+                aria-pressed={view === 'favorites'}
+                onClick={() => setView('favorites')}
+              >
+                <Star />
+                收藏
+              </button>
+              <button
+                className="show-recent"
+                aria-pressed={view === 'recent'}
+                onClick={() => setView('recent')}
+              >
+                <History />
+                最近
+              </button>
+            </>
+          )}
+        </div>
+      )}
+      {!reviewing && body && bodyResults.progress && (
         <div className="search-progress" role="status">
           {bodyResults.progress}
         </div>
@@ -490,7 +638,7 @@ export function Sidebar({
           })}
         </div>
       </div>
-      {!searching && view === 'recent' && reading.recent.length > 0 && (
+      {!reviewing && !searching && view === 'recent' && reading.recent.length > 0 && (
         <button className="clear-recent" data-popup onClick={() => toggle('clearRecent')}>
           <Trash2 />
           清空最近阅读

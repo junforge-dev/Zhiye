@@ -4,7 +4,22 @@
 
   let checksFolder = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
     .deletingLastPathComponent().appendingPathComponent("qa")
+    .standardizedFileURL.resolvingSymlinksInPath()
   let logURL = checksFolder.appendingPathComponent("validation.log")
+
+  // Match Library's canonical root even when macOS launches us via /var -> /private/var.
+  // Refuse to write if the fixture could not be copied or the app fell back to a different root.
+  func checkedFixture(_ root: URL) throws -> URL {
+    let path = root.standardizedFileURL.resolvingSymlinksInPath()
+    let parent = path.deletingLastPathComponent()
+    let name = parent.lastPathComponent
+    guard parent.deletingLastPathComponent().path == checksFolder.path,
+      name.hasPrefix("Fixtures-"), UUID(uuidString: String(name.dropFirst("Fixtures-".count))) != nil,
+      path.lastPathComponent == "示例笔记"
+    else { throw ReaderError.message("FAIL: refusing to write outside the isolated test library") }
+    return path
+  }
+
   var checksStarted = false
   func output(_ value: String) {
     let existing = (try? String(contentsOf: logURL, encoding: .utf8)) ?? ""
@@ -17,7 +32,13 @@
       checksStarted = true
       Task { @MainActor in
         do {
-          try await runChecks()
+          if CommandLine.arguments.contains("--check-reviews") {
+            try await runReviewChecks()
+          } else if CommandLine.arguments.contains("--check-demos") || CommandLine.arguments.contains("--check-formats") || CommandLine.arguments.contains("--check-annotations") || CommandLine.arguments.contains("--check-refresh") {
+            try await runDemoChecks()
+          } else {
+            try await runChecks()
+          }
           try "ok".write(
             to: checksFolder.appendingPathComponent("validation-end.txt"), atomically: true,
             encoding: .utf8)
@@ -27,6 +48,7 @@
             to: checksFolder.appendingPathComponent("validation-end.txt"), atomically: true,
             encoding: .utf8)
         }
+        validationBoard.releaseGlobally()
         NSApp.terminate(nil)
       }
     }
@@ -59,7 +81,7 @@
         try await pause(550)
       }
       window.setContentSize(NSSize(width: 1536, height: 1024))
-      window.center()
+      positionReaderWindow()
       window.orderFrontRegardless()
       try await pause(900)
       try await js(
@@ -73,6 +95,29 @@
       func checkJS(_ code: String, _ what: String) async throws {
         let result = try await web.evaluateJavaScript("Boolean(" + code + ")")
         try check(result as? Bool == true, what)
+      }
+      // Background WebKit may paint later than the synthetic pointer event.
+      // Observe completion with a deadline, without sending a second click.
+      func checkRefresh(_ code: String, _ what: String) async throws {
+        let start = Date()
+        for _ in 0..<22 {
+          if try await web.evaluateJavaScript("Boolean(" + code + ")") as? Bool == true {
+            let delay = Int(Date().timeIntervalSince(start) * 1000)
+            output("Refresh settled \(delay) ms after initial pointer wait")
+            return try check(true, what)
+          }
+          try await pause(50)
+        }
+        try await js("""
+          JSON.stringify({frame:window.activeFrame!==document.querySelector('iframe'),
+            clicks:window.observedRefresh,
+            status:document.querySelector('.toast')?.innerText,
+            modal:!!document.querySelector('dialog:modal'),
+            busy:document.querySelector('.refresh-library')?.disabled,
+            errors:window.problems})
+          """)
+        try await capture("wk-refresh-failed")
+        try check(false, what)
       }
       func center(_ selector: String) async throws -> CGPoint {
         let raw = try await web.evaluateJavaScript(
@@ -106,8 +151,8 @@
         mouse(.leftMouseUp, p)
         try await pause(240)
       }
-      func pointerDrag(_ delta: CGFloat) async throws {
-        let start = try await center(".sidebar-grip")
+      func pointerDrag(_ delta: CGFloat, grip: String = ".sidebar-grip") async throws {
+        let start = try await center(grip)
         mouse(.leftMouseDown, start)
         try await pause(80)
         for i in 1...8 {
@@ -277,6 +322,12 @@
       try await js(
         "JSON.stringify(['bar',document.querySelector('header').matches(':hover'),document.querySelector('main').hasAttribute('data-retracted'),document.querySelector('header').getBoundingClientRect().bottom,window.problems])"
       )
+      // WebKit can schedule the first transition frame late for an inactive,
+      // occluded test window. Still require the header to leave the viewport.
+      for _ in 0..<12 {
+        if try await web.evaluateJavaScript("document.querySelector('header').getBoundingClientRect().bottom<2") as? Bool == true { break }
+        try await pause(50)
+      }
       try await checkJS(
         "document.querySelector('header').getBoundingClientRect().bottom<2", "auto hide on down")
       try await js("document.querySelector('.scroller').scrollTop=165")
@@ -353,17 +404,39 @@
         "window.navigationNode=document.querySelector('.inline-outline');window.outlineY=navigationNode.getBoundingClientRect().top;void 0"
       )
       try await checkJS(
-        "navigationNode.dataset.pinned==='true' && lineWidth===document.querySelector('article').offsetWidth && navigationNode.getBoundingClientRect().left>document.querySelector('article').getBoundingClientRect().right+15",
-        "pin uses existing margins without rewrapping on desktop")
+        "navigationNode.dataset.pinned==='true' && lineWidth>=document.querySelector('article').offsetWidth && navigationNode.getBoundingClientRect().left>document.querySelector('article').getBoundingClientRect().right+15",
+        "pin leaves a gutter between the text and the visible outline")
       try await checkJS(
         "document.querySelector('.reading-spread .inline-outline .here')?.innerText==='阅读的节奏'",
         "pin inside reading area")
       try await checkJS(
         "document.querySelector('.dock-outline[aria-pressed=true] svg') && !document.querySelector('.dock-outline').textContent.trim()",
         "icon-only unpin has accessible state")
+      try await js("""
+        window.dockWidth=navigationNode.offsetWidth
+        window.sheetWidth=document.querySelector('.reading-sheet').offsetWidth
+        void 0
+        """)
+      try await pointerDrag(-48, grip: ".outline-grip")
+      try await checkJS(
+        "navigationNode.offsetWidth===dockWidth+48 && Math.abs(document.querySelector('.reading-sheet').offsetWidth-sheetWidth+48)<=1",
+        "dragging the right divider left expands the dock and narrows the sheet")
+      let widths = UserDefaults.standard.dictionary(forKey: "layout")
+      let dockWidth = try await web.evaluateJavaScript("navigationNode.offsetWidth") as? Int
+      try check(
+        dockWidth != nil && widths?["outlineWidth"] as? Int == dockWidth
+          && widths?["sidebarWidth"] as? Int == 0,
+        "persist both pane widths independently")
+      try await js("""
+        navigationNode.querySelector('.outline-grip').dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+        void 0
+        """)
+      try await pause()
+      try await checkJS("navigationNode.offsetWidth===dockWidth", "restore automatic dock width")
       try await capture("wk-docked")
       try await nativeWindow("docked")
-      try await click(".outline-list button:nth-child(2)")
+      try await click(".outline-list .outline-jump[title=给自己留一点空白]")
       try await checkJS(
         "document.querySelector('.inline-outline .here').textContent==='给自己留一点空白'", "track outline")
       try await capture("wk-section")
@@ -371,20 +444,47 @@
       try await checkJS(
         "Math.abs(navigationNode.getBoundingClientRect().top-outlineY)<1",
         "outline stays in place while reading")
-      try await js("window.pinnedPage=measurePage();void 0")
-      try await pointerClick(".outline .outline-head button:last-child")
+      try await js(
+        """
+        window.paperWidth=()=>document.querySelector('article').offsetWidth
+        window.centered=()=>{
+          const pane=document.querySelector('.scroller')
+          const rect=document.querySelector('article').getBoundingClientRect()
+          return Math.abs(rect.left+rect.right-2*pane.getBoundingClientRect().left-pane.clientWidth)<2
+        }
+        window.pinnedWidth=paperWidth()
+        void 0
+        """)
+      try await pointerClick(".outline .outline-head > button[aria-label=关闭目录]")
       try await checkJS(
-        "pinnedPage===measurePage() && !document.querySelector('nav.outline')",
-        "collapse pinned outline without moving body")
+        "!document.querySelector('nav.outline') && centered() && paperWidth()===lineWidth && document.querySelector('main').dataset.outlineSpace==='false'",
+        "collapse returns all space to the centered reading sheet")
       try await pointerClick(".outline-btn")
       try await checkJS(
-        "pinnedPage===measurePage() && document.querySelector('nav.inline-outline')",
-        "restore pinned outline without moving body")
+        "pinnedWidth===paperWidth() && document.querySelector('nav.inline-outline')",
+        "restore pinned outline and its original reading width")
+      try await pointerClick(".aa")
+      try await js(
+        """
+        window.widthChoices=Array.from(document.querySelectorAll('.option'))
+          .find(option=>option.firstElementChild.textContent==='版心').querySelectorAll('button')
+        window.widths=[]
+        void 0
+        """)
+      for i in [0, 1, 2, 1] {
+        try await js("widthChoices[\(i)].click()")
+        try await pause()
+        try await js("widths.push(paperWidth())")
+      }
+      try await checkJS(
+        "widths[0]<widths[1] && widths[1]<widths[2] && widths[3]===pinnedWidth",
+        "all three column settings work while docked")
+      try await pointerClick(".aa")
       try await pointerClick(".dock-outline")
       try await checkJS(
         "!!document.querySelector('.reading-panel .outline') && document.querySelector('main').dataset.outlineSpace==='false'",
         "unpin restores centered reading")
-      try await pointerClick(".outline-head button:last-child")
+      try await pointerClick(".outline-head > button[aria-label=关闭目录]")
       try await js("document.querySelector('.scroller').scrollTop=0")
       try await pause()
       send("find")
@@ -478,8 +578,7 @@
       try await click(".interactive")
       try await click("dialog .default")
       try await capture("wk-interactive")
-      let isolated = current.root
-      precondition(isolated.path.hasPrefix(checksFolder.path + "/Fixtures-"))
+      let isolated = try checkedFixture(current.root)
       let tempCSS = isolated.appendingPathComponent("其他文件.css")
       try await js("window.activeFrame=document.querySelector('iframe');void 0")
       try "body {}".write(to: tempCSS, atomically: true, encoding: .utf8)
@@ -496,9 +595,13 @@
         "activeFrame!==document.querySelector('iframe') && !document.querySelector('iframe').sandbox.contains('allow-scripts')",
         "refresh linked HTML styles and restore static preview")
       try await js("window.activeFrame=document.querySelector('iframe');void 0")
+      try await js("""
+        window.observedRefresh=0
+        document.querySelector('.refresh-library').addEventListener('click',()=>window.observedRefresh++,{once:true})
+        """)
       try await pointerClick(".refresh-library")
-      try await checkJS(
-        "activeFrame!==document.querySelector('iframe') && document.querySelector('.toast')?.textContent.includes('笔记库已刷新')",
+      try await checkRefresh(
+        "window.observedRefresh===1 && activeFrame!==document.querySelector('iframe') && document.querySelector('iframe')?.src!==activeFrame.src && document.querySelector('.toast')?.textContent.includes('笔记库已刷新')",
         "manual refresh reloads HTML")
       try await pause(1300)
       try await clickFile("阅读的节奏.md")
@@ -529,8 +632,7 @@
       )
       window.setContentSize(NSSize(width: 1280, height: 800))
       try await pause()
-      let testRoot = current.root
-      precondition(testRoot.path.hasPrefix(checksFolder.path + "/Fixtures-"))
+      let testRoot = try checkedFixture(current.root)
       let testArticle = testRoot.appendingPathComponent("读书笔记/阅读的节奏.md")
       let original = try String(contentsOf: testArticle, encoding: .utf8)
       try await js("document.querySelector('.scroller').scrollTop=245")
@@ -593,9 +695,13 @@
       try await checkJS(
         "!document.querySelector('.tree').innerText.includes('新增一篇.md') && document.querySelector('h1')?.innerText==='阅读的节奏'",
         "monitor bypassed for manual rescan")
+      try await js("""
+        window.observedRefresh=0
+        document.querySelector('.refresh-library').addEventListener('click',()=>window.observedRefresh++,{once:true})
+        """)
       try await pointerClick(".refresh-library")
-      try await checkJS(
-        "document.querySelector('.tree').innerText.includes('新增一篇.md') && document.querySelector('h1')?.innerText==='外部保存测试' && document.querySelector('.toast')?.textContent.includes('笔记库已刷新')",
+      try await checkRefresh(
+        "window.observedRefresh===1 && document.querySelector('.tree').innerText.includes('新增一篇.md') && document.querySelector('h1')?.innerText==='外部保存测试' && document.querySelector('.toast')?.textContent.includes('笔记库已刷新')",
         "one click rescans the folder and refreshes the open document")
       try await capture("wk-refresh")
       try fm.removeItem(at: second)
@@ -604,9 +710,8 @@
       if let reload = fileMenu?.indexOfItem(withTitle: "刷新笔记库"), reload >= 0 {
         fileMenu?.performActionForItem(at: reload)
       }
-      try await pause(350)
-      try await checkJS(
-        "!document.querySelector('.tree').innerText.includes('新增一篇.md') && document.querySelector('h1')?.innerText==='阅读的节奏'",
+      try await checkRefresh(
+        "!document.querySelector('.tree').innerText.includes('新增一篇.md') && document.querySelector('h1')?.innerText==='阅读的节奏' && !document.querySelector('.refresh-library').disabled && document.querySelector('.toast')?.textContent.includes('笔记库已刷新')",
         "native refresh command matches refresh button")
       try await pause(1350)
       try await js("window.paperEvent=window.originalReceiver;void 0")
@@ -761,6 +866,15 @@
         window.atEdge=Array.from(document.querySelectorAll('article>*')).find(el=>el.getBoundingClientRect().bottom>62)
         window.edgeY=atEdge.getBoundingClientRect().top
         """)
+      func traceLayout(_ label: String) async throws {
+        try await js("""
+          JSON.stringify(['\(label)', document.visibilityState, atEdge.tagName,
+            atEdge.getBoundingClientRect().top, atEdge.getBoundingClientRect().height,
+            document.querySelector('.scroller').scrollTop, document.querySelector('header').getBoundingClientRect().bottom,
+            document.querySelector('article').getBoundingClientRect().width, document.querySelector('main').dataset.outlineSpace])
+          """)
+      }
+      try await traceLayout("before drag")
       try await pointerDrag(110)
       try await js(
         "JSON.stringify(['anchor',edgeY,atEdge.getBoundingClientRect().top,document.querySelector('aside').offsetWidth])"
@@ -781,17 +895,30 @@
       try await checkJS(
         "beforeLong===measureLong()", "long document has stable geometry when switching tools")
       try await pointerClick(".dock-outline")
+      try await traceLayout("after dock")
       try await checkJS(
-        "document.querySelectorAll('.outline-list button').length===111 && Math.abs(edgeY-atEdge.getBoundingClientRect().top)<2",
+        "document.querySelectorAll('.outline-list .outline-jump').length===111 && Math.abs(edgeY-atEdge.getBoundingClientRect().top)<2",
         "retain position with 111 headings")
       send("sidebar")
       try await pause()
       try await checkJS(
         "Math.abs(edgeY-atEdge.getBoundingClientRect().top)<2",
         "retain position without file sidebar")
+      try await traceLayout("sidebar hidden")
       send("sidebar")
       try await pause()
-      try await click(".outline-head button:last-child")
+      try await traceLayout("sidebar restored")
+      for _ in 0..<4 {
+        send("sidebar")
+        try await pause()
+        send("sidebar")
+        try await pause()
+      }
+      try await checkJS(
+        "Math.abs(edgeY-atEdge.getBoundingClientRect().top)<2",
+        "repeated sidebar resizing does not accumulate rounding error")
+      try await click(".outline-head > button[aria-label=关闭目录]")
+      try await traceLayout("outline folded")
       try await checkJS(
         "Math.abs(edgeY-atEdge.getBoundingClientRect().top)<2",
         "retain position after closing outline")
@@ -799,7 +926,7 @@
       try await js(
         "JSON.stringify(['switch',document.querySelector('h1')?.textContent,window.problems])")
       try await checkJS("window.problems.length===0", "no uncaught errors")
-      try await checkJS("document.querySelectorAll('.library-views button').length === 3", "three fixed library views")
+      try await checkJS("document.querySelectorAll('.library-views button').length === 4 && document.querySelector('.show-reviews')?.getAttribute('aria-label')==='复习'", "four fixed library views")
       try await click(".favorite-note")
       try await click(".show-favorites")
       try await checkJS(
@@ -847,6 +974,9 @@
         try await pause(160)
       }
       try await checkJS(
+        "!document.querySelector('.inline-outline') && document.querySelector('main').dataset.outlineSpace==='false'",
+        "a folded right pane stays folded after reload")
+      try await checkJS(
         "document.querySelector('article h1').textContent==='大篇幅测试' && Math.abs(document.querySelector('.scroller').scrollTop-18400)<6",
         "persist and restore position after a fresh web session")
       try await click(".show-favorites")
@@ -866,6 +996,19 @@
       try await checkJS("!document.querySelector('.tree-row') && !window.problems.length", "remove favorite via native command")
       try await click(".show-files")
       if CommandLine.arguments.contains("--check-fullscreen") {
+        try await click(".aa")
+        try await click(".swatches .dark")
+        try await click(".aa")
+        let toolbar = window.toolbar
+        let originalFrame = window.frame
+        let previous = NSWorkspace.shared.frontmostApplication
+        defer {
+          if NSApp.isActive, let previous, !previous.isTerminated,
+            previous.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+            NSApp.yieldActivation(to: previous)
+            _ = previous.activate(options: [])
+          }
+        }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         try await pause(320)
@@ -874,12 +1017,22 @@
         try await pause(1500)
         try check(window.styleMask.contains(.fullScreen), "macOS full screen")
         try await nativeWindow("full")
+        try check(
+          window.toolbar == nil && abs(web.frame.maxY - window.frame.height) < 1,
+          "no empty native toolbar or WebKit top inset")
+        let controls = window.standardWindowButton(.zoomButton)
+        try check(
+          controls?.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            && (web.underPageBackgroundColor.usingColorSpace(.sRGB)?.redComponent ?? 1) < 0.2,
+          "native full screen controls and underlay follow the dark reader")
         try await checkJS(
           "getComputedStyle(document.querySelector('.app')).getPropertyValue('--traffic').trim()==='0px' && document.querySelector('header').getBoundingClientRect().top===0",
           "full screen header")
         window.toggleFullScreen(nil)
         try await pause(1500)
         try check(!window.styleMask.contains(.fullScreen), "exit full screen")
+        try check(window.toolbar === toolbar && abs(originalFrame.width - window.frame.width) < 2
+          && abs(originalFrame.height - window.frame.height) < 2, "restore windowed chrome and size")
         try await checkJS(
           "parseFloat(getComputedStyle(document.querySelector('.app')).getPropertyValue('--traffic'))>75",
           "restore top inset")

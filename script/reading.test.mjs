@@ -1,9 +1,50 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { checkpoint, fingerprint, loadReading, markVisit } from '../src/reading.ts'
+import { checkpoint, fingerprint, loadReading, markVisit, newPathForNote } from '../src/reading.ts'
 import MarkdownIt from 'markdown-it'
 import { installLocalLinks, localImageSource } from '../src/localLinks.ts'
 import { textMatches } from '../src/textMatches.ts'
+import { outlineRows } from '../src/outline.ts'
+
+test('a file re-created elsewhere is followed only when both filename matches are unique', () => {
+  const path = '分类一/说明.md'
+  const other = '分类二/说明.md'
+  const unrelated = '00/其他.md'
+  assert.equal(newPathForNote(path, [path, unrelated], [unrelated, other]), other)
+  assert.equal(newPathForNote(path, [path, other], [unrelated, other]), undefined)
+  assert.equal(newPathForNote(path, [path], [other, '分类三/说明.md']), undefined)
+  assert.equal(newPathForNote(path, [path], [path, other]), undefined)
+  assert.equal(newPathForNote(path, [path], [unrelated]), undefined)
+  assert.equal(newPathForNote(path, [], [other]), undefined)
+})
+
+test('outline filter can find a folded heading without changing the tree', () => {
+  const headings = ['总览', 'A', '采样原理', 'CT 伪影', 'B', 'ct 伪影'].map((title, index) => ({
+    title,
+    id: String(index),
+    level: [1, 2, 4, 4, 2, 3][index],
+  }))
+  const folded = new Set(['1'])
+  const tree = outlineRows(headings, folded, '')
+  assert.deepEqual(
+    tree.rows.map((row) => row.heading.title),
+    ['总览', 'A', 'B', 'ct 伪影'],
+  )
+  assert.equal(tree.owners.get('3'), '1')
+  assert.equal(tree.rows[1].branch, true)
+  assert.equal(tree.rows[3].depth, 2)
+  const filtered = outlineRows(headings, folded, ' CT ')
+  assert.deepEqual(
+    filtered.rows.map((r) => r.parent),
+    ['A', 'B'],
+  )
+  assert.deepEqual(
+    filtered.rows.map((r) => r.heading.id),
+    ['3', '5'],
+  )
+  assert.equal(outlineRows(headings, folded, '无匹配').rows.length, 0)
+  assert.deepEqual(outlineRows(headings, folded, ''), tree)
+})
 
 test('a checkpoint contains neither raw text, links, search strings nor HTML authorization', () => {
   const place = { index: 2, top: -90.1, fingerprint: fingerprint('私密段落'), prefix: '私密段落' }

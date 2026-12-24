@@ -1,0 +1,31 @@
+请围绕【填写主题】写一篇中文交互笔记，用 Typora 编辑，在纸页 Mac 版中阅读。
+
+只交付一份 UTF-8 的 .md 文件。若你能直接编辑文件，就把内容写入这份笔记。若只能在聊天中回答，就给出可复制的 Markdown 原稿。不要再生成 .html 文件、转换脚本或构建步骤，也不要在整篇笔记外面再包一层代码块。
+
+先提出一个具体问题，在文字中解释必要的概念。选择真正值得动手试的部分，穿插一至三段交互演示。演示前告诉读者先调哪个参数、看哪里。演示后解释原因，给出两组可以亲自验证的输入和结果。没运行演示的人也能从正文读懂结论。
+
+正文用普通 Markdown，可用标题、表格、引用和数学公式。每段要运行的演示用独立的 zhiye-demo 代码块。第一行左对齐，标记后留空格再写短标题。前后空一行，结束标记独占一行。不要把它放进列表、引用、HTML 容器或其他代码块。普通代码示例仍用 html 或对应语言标记。以下只是结构示范，请根据主题重新设计。
+
+```zhiye-demo 调节正方形的边长
+<label for="side">边长</label>
+<input id="side" type="range" min="1" max="10" value="4">
+<output for="side" aria-live="polite"></output>
+<style>
+  input { vertical-align: middle; }
+  output { color: var(--accent); font-weight: 600; }
+</style>
+<script>
+  const side = document.querySelector('#side')
+  const result = document.querySelector('output')
+  function update() {
+    const a = Number(side.value)
+    result.textContent = a + ' cm 对应 ' + a * a + ' cm²'
+  }
+  side.addEventListener('input', update)
+  update()
+</script>
+```
+
+每一段都要能独立离线运行。只用 HTML 片段、内联 CSS、原生 JavaScript 和内联 SVG 或 Canvas。先写控件再写脚本，首次载入就绘制正确的结果。不要依赖其他演示、读写文件、访问父窗口、加载外部库、请求网络、嵌套网页或使用浏览器存储。示例不要要求输入个人信息。
+
+请让图表随容器宽度调整，窄到 320 像素仍能操作。高度由内容撑开，避免 100vh 或固定全屏定位。保留控件标签、数值、单位和必要图例。优先沿用纸页的 --bg、--text、--muted、--line、--accent、--aqua 和 --panel 配色变量，兼顾浅色、暖纸和深色。持续动画要提供暂停和重置。交付前核对每个初始值、边界值、计算公式和代码块结束标记。

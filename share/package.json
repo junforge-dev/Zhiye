@@ -1,0 +1,23 @@
+{
+  "name": "zhiye-share",
+  "version": "1.0.0",
+  "description": "纸页 · 独立的网页阅读与单篇快照分享服务",
+  "main": "server.js",
+  "scripts": {
+    "test": "node --test test.js",
+    "start": "node server.js",
+    "preview": "node preview.js"
+  },
+  "keywords": [],
+  "author": "",
+  "type": "commonjs",
+  "dependencies": {
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "sanitize-html": "^2.19.0"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=24.18.0 <25"
+  }
+}

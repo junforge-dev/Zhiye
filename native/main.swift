@@ -11,17 +11,51 @@ final class PaperApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
   private var canGoBack = false
   private var canGoForward = false
   private var layout: [String: Any] { prefs.dictionary(forKey: "layout") ?? [:] }
-  var web: WKWebView!
+  var web: ReaderWebView!
   private let handler = ResourceHandler()
+  private let publisher = ShareBridge()
+  private let demos = DemoDocuments()
   private let prefs = UserDefaults.standard
   private let monitor = FolderMonitor()
   private let worker = DispatchQueue(label: "local.zhiye.index", qos: .userInitiated)
+  private let noteReader = DispatchQueue(label: "local.zhiye.current-note", qos: .userInitiated)
+  private var openNote: OpenNoteLocation?
   private var supportFolder: URL!
+  private(set) var reviews: ReviewBridge!
+  private var reviewing = false
+  private let annotationQueue = DispatchQueue(label: "local.zhiye.annotations", qos: .userInitiated)
+  private var annotationWrites = 0
+  private var annotationHistory = AnnotationHistory()
+  private var inkEditing = false
+  private var inkUndo = false
+  private var inkRedo = false
+  private var undoItem: NSMenuItem?
+  private var redoItem: NSMenuItem?
+  private var readingWrites = 0
+  private var study: StudyMenu?
   private var visibleNotes = Set<String>()
   private let searchQueue = DispatchQueue(label: "local.zhiye.search", qos: .utility)
   var current: Library { handler.library! }
   private var filters: [String] { prefs.stringArray(forKey: "filters") ?? defaultFilters }
   private var indexFile: URL { Bundle.main.resourceURL!.appendingPathComponent("web/index.html") }
+
+  // Keep automated launches independent of the user's saved window frame.
+  private let testScreen: NSScreen? = {
+    guard let name = ProcessInfo.processInfo.environment["ZHIYE_TEST_SCREEN"], !name.isEmpty
+    else { return nil }
+    return NSScreen.screens.first { $0.localizedName == name } ?? NSScreen.screens.first
+  }()
+
+  func positionReaderWindow() {
+    if let area = testScreen?.visibleFrame {
+      window.setFrameOrigin(
+        NSPoint(
+          x: area.midX - window.frame.width / 2,
+          y: area.midY - window.frame.height / 2))
+    } else {
+      window.center()
+    }
+  }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     let builtin = Bundle.main.resourceURL!.appendingPathComponent("examples")
@@ -33,6 +67,9 @@ final class PaperApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
         .appendingPathComponent(Bundle.main.bundleIdentifier!)
     #endif
     supportFolder = support
+    reviews = ReviewBridge(support: support) { [weak self] kind, value in
+      self?.send(kind, value)
+    }
     if let path = prefs.string(forKey: "folder") {
       setLibrary(URL(fileURLWithPath: path))
     } else {
@@ -49,13 +86,22 @@ final class PaperApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
         "window.problems=[]; window.onerror=(msg,url,line)=>window.problems.push([msg,url,line]); window.onunhandledrejection=e=>window.problems.push(String(e.reason))"
       config.userContentController.addUserScript(
         WKUserScript(source: probe, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+      if CommandLine.arguments.contains("--check-demos")
+        || CommandLine.arguments.contains("--check-formats")
+        || CommandLine.arguments.contains("--check-refresh")
+        || CommandLine.arguments.contains("--check-annotations")
+      {
+        config.userContentController.addUserScript(
+          WKUserScript(source: demoProbe, injectionTime: .atDocumentEnd, forMainFrameOnly: false))
+      }
     #endif
     config.websiteDataStore = .nonPersistent()
     config.setURLSchemeHandler(handler, forURLScheme: "paperres")
+    config.setURLSchemeHandler(demos, forURLScheme: DemoDocuments.scheme)
     config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "paper")
-    web = WKWebView(frame: .zero, configuration: config)
+    web = ReaderWebView(frame: .zero, configuration: config)
     web.navigationDelegate = self
-    let size = NSScreen.main?.visibleFrame.size ?? CGSize(width: 1350, height: 900)
+    let size = (testScreen ?? NSScreen.main)?.visibleFrame.size ?? CGSize(width: 1350, height: 900)
     window = ReaderWindow(
       contentRect: NSRect(
         x: 0, y: 0, width: min(size.width * 0.95, 1370), height: min(size.height - 62, 926)),
@@ -65,30 +111,49 @@ final class PaperApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
     window.contentView = web
     window.title = "纸页"
     window.setUpTitlebar()
+    updateTheme(prefs.dictionary(forKey: "style")?["theme"] as? String)
     window.delegate = self
     window.htmlWheel = { [weak self] down in self?.send("htmlScroll", down ? "down" : "up") }
     window.minSize = NSSize(width: 450, height: 390)
     window.isReleasedWhenClosed = false
-    window.center()
-    window.setFrameAutosaveName("PaperReaderWindow")
+    positionReaderWindow()
+    if testScreen == nil { window.setFrameAutosaveName("PaperReaderWindow") }
     window.displayIfNeeded()
     let chrome = window.chrome
-    let boot = "window.paperChrome = {leading: \(chrome["leading"]!), height: \(chrome["height"]!)}"
+    let boot =
+      "window.paperSharing = true; window.paperAnnotations = true; window.paperReviews = true; window.paperInlineDemos = true; window.paperChrome = {leading: \(chrome["leading"]!), height: \(chrome["height"]!)}"
     config.userContentController.addUserScript(
       WKUserScript(source: boot, injectionTime: .atDocumentStart, forMainFrameOnly: true))
     menu()
     #if PREVIEW_TEST
       window.orderBack(nil)
     #else
-      window.makeKeyAndOrderFront(nil)
-      NSApp.activate(ignoringOtherApps: true)
+      if testScreen != nil {
+        window.orderFront(nil)
+      } else {
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+      }
     #endif
     web.loadFileURL(indexFile, allowingReadAccessTo: indexFile.deletingLastPathComponent())
   }
 
-  func windowWillEnterFullScreen(_ notification: Notification) { window.hideControls(false) }
+  private func updateTheme(_ theme: String?) {
+    window.applyTheme(theme)
+    // WebKit inherits the window's appearance, including system changes.
+    web.syncUnderlay()
+  }
+
+  func windowWillEnterFullScreen(_ notification: Notification) {
+    window.setFullScreenChrome(true)
+  }
   func windowDidEnterFullScreen(_ notification: Notification) { updateChrome() }
-  func windowDidExitFullScreen(_ notification: Notification) { updateChrome() }
+  func windowDidExitFullScreen(_ notification: Notification) { restoreWindowedChrome() }
+  func windowDidFailToEnterFullScreen(_ window: NSWindow) { restoreWindowedChrome() }
+  private func restoreWindowedChrome() {
+    window.setFullScreenChrome(false)
+    updateChrome()
+  }
   private func updateChrome() {
     if let data = try? JSONSerialization.data(withJSONObject: window.chrome),
       let value = String(data: data, encoding: .utf8)
@@ -126,19 +191,47 @@ final class PaperApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
     command(files, "刷新笔记库", "r", "reload")
     command(files, "收藏或取消收藏", "d", "favorite")
     files.addItem(.separator())
+    let dataMenu = NSMenu(title: "学习数据")
+    files.addItem(withTitle: "学习数据", action: nil, keyEquivalent: "").submenu = dataMenu
+    command(dataMenu, "备份学习数据…", "", "studyBackup")
+    command(dataMenu, "从备份恢复…", "", "studyRestore")
+    command(dataMenu, "从旧笔记库迁移…", "", "studyMove")
+    dataMenu.addItem(.separator())
+    command(dataMenu, "撤销上次恢复或迁移…", "", "studyUndo")
+    files.addItem(.separator())
     files.addItem(
       withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
     let edit = group("编辑")
+    undoItem = edit.addItem(
+      withTitle: "撤销", action: NSSelectorFromString("undo:"), keyEquivalent: "z")
+    redoItem = edit.addItem(
+      withTitle: "重做", action: NSSelectorFromString("redo:"), keyEquivalent: "z")
+    redoItem?.keyEquivalentModifierMask = [.command, .shift]
+    edit.addItem(.separator())
     for (name, key, selector) in [
-      ("撤销", "z", "undo:"), ("剪切", "x", "cut:"), ("复制", "c", "copy:"), ("粘贴", "v", "paste:"),
+      ("剪切", "x", "cut:"), ("复制", "c", "copy:"), ("粘贴", "v", "paste:"),
       ("全选", "a", "selectAll:"),
     ] {
       edit.addItem(withTitle: name, action: NSSelectorFromString(selector), keyEquivalent: key)
     }
     edit.addItem(.separator())
+    command(edit, "高亮", "1", "inkHighlight")
+    command(edit, "下划线", "2", "inkUnderline")
+    command(edit, "波浪线", "3", "inkWave")
+    command(edit, "批注…", "4", "inkComment")
+    edit.addItem(.separator())
+    command(edit, "复制交互演示模板", "", "copyDemo")
+    edit.addItem(.separator())
     command(edit, "在本页查找…", "f", "find")
     command(edit, "搜索 Markdown 正文…", "f", "searchText")
     edit.items.last?.keyEquivalentModifierMask = [.command, .shift]
+    let review = group("复习")
+    command(review, "添加复习…", "n", "reviewAdd")
+    review.items.last?.keyEquivalentModifierMask = [.command, .shift]
+    command(review, "打开复习", "r", "reviewToggle")
+    review.items.last?.keyEquivalentModifierMask = [.command, .shift]
+    review.addItem(.separator())
+    command(review, "复习提醒…", "", "reviewReminder")
     let view = group("显示")
     command(view, "搜索笔记", "k", "search")
     command(view, "切换侧边栏", "b", "sidebar")
@@ -159,9 +252,39 @@ final class PaperApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
       withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
     NSApp.windowsMenu = windows
   }
+  // Restore the standard responder chain as soon as an input takes focus.
+  // WebKit owns undo, redo and marked text inside editors, including IME.
+  private var canMark: Bool { markdown && !reviewing && !inkEditing }
+
+  private func routeUndo() {
+    for (item, name, id, selector) in [
+      (undoItem, "撤销", "inkUndo", "undo:"), (redoItem, "重做", "inkRedo", "redo:"),
+    ] {
+      guard let item else { continue }
+      let annotating = canMark && (id == "inkUndo" ? inkUndo : inkRedo)
+      let title = name + (annotating ? "标注" : "")
+      guard item.title != title else { continue }
+      item.title = title
+      item.target = annotating ? self : nil
+      item.action = annotating ? #selector(menuAction(_:)) : NSSelectorFromString(selector)
+      item.representedObject = annotating ? id : nil
+    }
+  }
+
   func validateMenuItem(_ item: NSMenuItem) -> Bool {
     switch item.representedObject as? String {
+    case "inkHighlight", "inkUnderline", "inkWave", "inkComment": return canMark
+    case "inkUndo": return canMark && inkUndo
+    case "inkRedo": return canMark && inkRedo
+    case "reviewToggle":
+      item.title = reviewing ? "返回阅读" : "打开复习"
+      return true
     case "typesetting": return markdown
+    case "studyBackup", "studyRestore", "studyMove": return study == nil
+    case "studyUndo":
+      return study == nil
+        && fm.fileExists(
+          atPath: StudyTransfer(support: supportFolder, library: current).undoFile.path)
     case "back": return canGoBack
     case "forward": return canGoForward
     case "reveal", "find", "favorite": return hasDocument
@@ -178,9 +301,19 @@ final class PaperApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
       in: .page, completionHandler: nil)
   }
   private func setLibrary(_ url: URL) {
+    annotationHistory = AnnotationHistory()
+    inkUndo = false
+    inkRedo = false
+    routeUndo()
     let lib = Library(url, filters: filters)
+    var names = prefs.dictionary(forKey: "studyNames") as? [String: String] ?? [:]
+    names[ReadingStore.libraryKey(lib.root)] = lib.root.pathComponents.suffix(2).joined(
+      separator: "/")
+    prefs.set(names, forKey: "studyNames")
     handler.resetPage()
+    demos.reset()
     handler.library = lib
+    openNote = nil
     visibleNotes.removeAll()
     monitor.watch(lib.root) { [weak self] paths, refresh in
       guard self?.current.id == lib.id else { return }
@@ -194,6 +327,32 @@ final class PaperApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
     }
   }
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+  func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    guard
+      reviews?.saving == true || annotationWrites > 0 || study?.committing == true
+        || readingWrites > 0
+    else { return .terminateNow }
+    Task {
+      // The time limit below applies to notification services. Never exit
+      // between committing the three local study stores and the undo file.
+      while study?.committing == true {
+        try? await Task.sleep(nanoseconds: 30_000_000)
+      }
+      // Give an in-flight atomic write and its notification reconciliation a
+      // chance to finish. A stalled OS service must not prevent shutdown.
+      for _ in 0..<100 {
+        if !reviews.saving && annotationWrites == 0 && study?.committing != true
+          && readingWrites == 0
+        {
+          break
+        }
+        try? await Task.sleep(nanoseconds: 30_000_000)
+      }
+      sender.reply(toApplicationShouldTerminate: study?.committing != true)
+    }
+    return .terminateLater
+  }
 
   func userContentController(
     _ uc: WKUserContentController, didReceive msg: WKScriptMessage,
@@ -213,15 +372,93 @@ final class PaperApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
       return
     }
     do {
+      if study?.committing == true
+        && ["writeReading", "reviewSave", "annotationSave", "choose", "filters"].contains(action)
+      {
+        throw ReaderError.message("正在合并学习数据，请稍后再试。")
+      }
       switch action {
+      case "share":
+        guard obj["id"] as? String == lib.id, visibleNotes.contains(path), openNote?.path == path,
+          !reviewing else { throw ReaderError.message("当前笔记已变更，请重新打开分享面板。") }
+        publisher.handle(obj, library: lib, path: path, reply: reply)
+      case "study":
+        guard let command = obj["command"] as? String, obj["id"] as? String == lib.id,
+          study == nil, window.attachedSheet == nil
+        else { throw ReaderError.message("请先完成当前操作。") }
+        let menu = StudyMenu(
+          work: StudyTransfer(support: supportFolder, library: lib), window: window,
+          visible: visibleNotes,
+          names: prefs.dictionary(forKey: "studyNames") as? [String: String] ?? [:]
+        ) { [weak self] in
+          guard let self else { return false }
+          return self.current.id == lib.id && self.annotationWrites == 0 && self.readingWrites == 0
+            && !self.reviews.saving
+        }
+        study = menu
+        Task { @MainActor in
+          defer { self.study = nil }
+          do {
+            let result = try await menu.run(command)
+            if result["reading"] != nil {
+              self.annotationHistory = AnnotationHistory()
+              self.inkUndo = false
+              self.inkRedo = false
+              self.routeUndo()
+            }
+            reply(result, nil)
+          } catch is DecodingError {
+            reply(nil, "学习数据格式有误，已保留本机记录。")
+          } catch { reply(nil, error.localizedDescription) }
+        }
+      case "inkControls":
+        inkEditing = obj["editing"] as? Bool == true
+        inkUndo = obj["undo"] as? Bool == true
+        inkRedo = obj["redo"] as? Bool == true
+        routeUndo()
+        reply(true, nil)
+      case "annotationLoad", "annotationPending", "annotationSave", "annotationHistory":
+        guard obj["id"] as? String == lib.id, visibleNotes.contains(path),
+          !documentTypes.contains((path as NSString).pathExtension.lowercased())
+        else { throw ReaderError.message("请选择当前笔记库里的 Markdown 笔记。") }
+        let store = AnnotationStore(
+          support: supportFolder, library: lib, history: annotationHistory)
+        let mode = obj["mode"] as? String ?? "state"
+        let writing =
+          action == "annotationSave" || (action == "annotationHistory" && mode != "state")
+        if writing && study?.committing == true {
+          throw ReaderError.message("正在合并学习数据，请稍后再试。")
+        }
+        if writing { annotationWrites += 1 }
+        annotationQueue.async {
+          let result: Result<Any, Error> = Result {
+            if action == "annotationHistory" { return try store.historyAction(path, mode: mode) }
+            if action == "annotationSave" { return try store.save(path, obj) }
+            if action == "annotationPending" { return try store.pending(path) }
+            return try store.load(path)
+          }
+          DispatchQueue.main.async {
+            if writing { self.annotationWrites -= 1 }
+            switch result {
+            case .success(let value): reply(value, nil)
+            case .failure(let error): reply(nil, error.localizedDescription)
+            }
+          }
+        }
+      case "reviewLoad", "reviewSave", "reviewStatus", "reviewRequest":
+        reviews.handle(action, obj, reply: reply)
       case "scan":
+        let location = openNote
         let last = prefs.string(forKey: "last") ?? ""
         let storage = ReadingStore(support: supportFolder, root: lib.root)
         let style = prefs.dictionary(forKey: "style") ?? [:]
         let viewLayout = layout
         let isDemo = prefs.string(forKey: "folder") == nil
         worker.async {
-          let result = Result { try lib.list() }
+          var unavailable: [String] = []
+          let result = Result { try lib.list { unavailable.append($0) } }
+          let unreadable = unavailable
+          let destination = try? location?.destination(in: lib, files: result.get())
           let reading = storage.load()
           DispatchQueue.main.async {
             let error: String
@@ -239,21 +476,30 @@ final class PaperApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
             }
             reply(
               [
-                "id": lib.id, "root": lib.root.path,
+                "id": lib.id, "root": lib.root.path, "reviewKey": ReadingStore.libraryKey(lib.root),
                 "name": isDemo ? "示例笔记" : lib.root.lastPathComponent, "demo": isDemo,
-                "files": files, "last": last, "reading": reading, "style": style, "layout": viewLayout,
+                "files": files, "last": last, "reading": reading, "style": style,
+                "movedFrom": destination == nil ? "" : (location?.path ?? ""),
+                "movedTo": destination ?? "",
+                "unreadable": unreadable,
+                "layout": viewLayout,
                 "filters": lib.filters,
                 "error": error,
               ], nil)
           }
         }
       case "writeReading":
-        guard let state = obj["state"] as? String else { reply(false, nil); return }
+        guard let state = obj["state"] as? String else {
+          reply(false, nil)
+          return
+        }
         if obj["forgetLast"] as? Bool == true { prefs.removeObject(forKey: "last") }
         let storage = ReadingStore(support: supportFolder, root: lib.root)
+        readingWrites += 1
         worker.async {
           let result = Result { try storage.save(state) }
           DispatchQueue.main.async {
+            self.readingWrites -= 1
             switch result {
             case .success: reply(true, nil)
             case .failure(let error): reply(nil, error.localizedDescription)
@@ -273,43 +519,85 @@ final class PaperApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
             }
           }
         }
-      case "read":
-        worker.async {
-          let result = Result { try lib.read(path) }
+      case "htmlLoaded":
+        reply(handler.loaded(path, version: obj["version"] as? Int ?? -1), nil)
+      case "read", "readEmbedded":
+        let attachment = action == "readEmbedded"
+        var target = path
+        if attachment {
+          guard obj["id"] as? String == lib.id, visibleNotes.contains(path),
+            !documentTypes.contains((path as NSString).pathExtension.lowercased()),
+            let source = obj["attachment"] as? String
+          else {
+            reply(nil, "当前笔记已变更，请重新打开")
+            return
+          }
+          target = source
+        }
+        // Never queue the open document behind a full directory traversal.
+        (attachment ? worker : noteReader).async { [target] in
+          let result = Result { try lib.read(target, htmlAttachment: attachment) }
+          let location = !attachment && (try? result.get()) != nil
+            ? OpenNoteLocation(path: target, url: lib.root.appendingPathComponent(target)) : nil
           DispatchQueue.main.async {
+            if let location, self.current.id == lib.id, self.openNote?.path == target {
+              self.openNote = location
+            }
             switch result {
             case .success(let text): reply(text, nil)
             case .failure(let error): reply(nil, error.localizedDescription)
             }
           }
         }
+      case "inlineDemo":
+        guard obj["id"] as? String == lib.id, visibleNotes.contains(path),
+          !documentTypes.contains((path as NSString).pathExtension.lowercased()),
+          let document = obj["document"] as? String
+        else {
+          reply(nil, "当前笔记已变更，请重新打开")
+          return
+        }
+        reply(demos.stage(document), nil)
       case "remember":
-        _ = try lib.resolve(path)
+        openNote = OpenNoteLocation(path: path, url: try lib.resolve(path))
+        demos.reset()
         if !documentTypes.contains((path as NSString).pathExtension.lowercased()) {
           handler.resetPage()
         }
         prefs.set(path, forKey: "last")
-        window.title = URL(fileURLWithPath: path).lastPathComponent + " — 纸页"
+        if !reviewing { window.title = URL(fileURLWithPath: path).lastPathComponent + " — 纸页" }
         reply(true, nil)
       case "layout":
         if let change = obj["layout"] as? [String: Any] {
           var next = layout
-          if let width = change["sidebarWidth"] as? Int {
-            next["sidebarWidth"] = max(0, min(540, width))
+          for key in ["sidebarWidth", "outlineWidth"] {
+            if let width = change[key] as? Int { next[key] = max(0, min(540, width)) }
           }
           if let fixed = change["fixedTitle"] as? Bool {
             next["fixedTitle"] = fixed
             pinItem?.state = fixed ? .on : .off
           }
-          if let dock = change["dockOutline"] as? Bool { next["dockOutline"] = dock }
+          for key in ["dockOutline", "outlineFolded"] {
+            if let value = change[key] as? Bool { next[key] = value }
+          }
           prefs.set(next, forKey: "layout")
         }
         reply(true, nil)
       case "titleLayout":
+        let showingReview = obj["reviewing"] as? Bool == true
+        if reviewing != showingReview {
+          reviewing = showingReview
+          let last = prefs.string(forKey: "last") ?? ""
+          window.title =
+            reviewing
+            ? "复习 — 纸页"
+            : (last.isEmpty ? "纸页" : URL(fileURLWithPath: last).lastPathComponent + " — 纸页")
+        }
         hasDocument = obj["hasDocument"] as? Bool == true
         canGoBack = obj["canGoBack"] as? Bool == true
         canGoForward = obj["canGoForward"] as? Bool == true
         markdown = obj["markdown"] as? Bool == true
+        routeUndo()
         window.dragZones = (obj["zones"] as? [[Double]] ?? []).compactMap { r in
           guard r.count == 4, r[2] > 0, r[3] > 0 else { return nil }
           return CGRect(x: r[0], y: r[1], width: r[2], height: r[3])
@@ -321,7 +609,10 @@ final class PaperApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
         window.htmlStart = obj["start"] as? Double ?? 0
         reply(true, nil)
       case "style":
-        if let settings = obj["style"] as? [String: Any] { prefs.set(settings, forKey: "style") }
+        if let settings = obj["style"] as? [String: Any] {
+          prefs.set(settings, forKey: "style")
+          updateTheme(settings["theme"] as? String)
+        }
         reply(true, nil)
       case "filters":
         if let rules = obj["filters"] as? [String] {
@@ -374,8 +665,13 @@ final class PaperApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
           reply(false, nil)
           return
         }
-        NSPasteboard.general.clearContents()
-        reply(NSPasteboard.general.setString(text, forType: .string), nil)
+        #if PREVIEW_TEST
+          let board = validationBoard
+        #else
+          let board = NSPasteboard.general
+        #endif
+        board.clearContents()
+        reply(board.setString(text, forType: .string), nil)
       case "external":
         guard let url = URL(string: path),
           ["https", "http"].contains(url.scheme?.lowercased() ?? "")
@@ -391,6 +687,20 @@ final class PaperApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
   ) {
     guard let url = action.request.url else {
+      decisionHandler(.cancel)
+      return
+    }
+    // An embedded demo cannot navigate to another note or open a browser.
+    // Initial frame loads are only permitted from the trusted reader page.
+    if url.scheme == DemoDocuments.scheme {
+      let initial =
+        action.targetFrame?.isMainFrame == false && action.sourceFrame.isMainFrame
+        && action.sourceFrame.request.url?.standardizedFileURL == indexFile.standardizedFileURL
+        && demos.contains(url)
+      decisionHandler(initial ? .allow : .cancel)
+      return
+    }
+    if action.sourceFrame.request.url?.scheme == DemoDocuments.scheme {
       decisionHandler(.cancel)
       return
     }
@@ -427,6 +737,10 @@ final class PaperApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
   }
 
   #if PREVIEW_TEST
+    func setTestLibrary(_ url: URL) {
+      precondition(url.deletingLastPathComponent().path == supportFolder.path)
+      setLibrary(url)
+    }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { startValidation() }
   #endif
 }

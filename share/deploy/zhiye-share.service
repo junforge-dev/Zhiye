@@ -1,0 +1,37 @@
+[Unit]
+Description=Zhiye snapshot publishing
+After=network.target
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=zhiye-share
+StateDirectoryMode=0700
+WorkingDirectory=/opt/zhiye-share/app
+ExecStart=/opt/zhiye-share/runtime/bin/node server.js
+Environment=BASE_URL=https://sync.zhaolin.online
+Environment=DB_PATH=/var/lib/zhiye-share/pages.sqlite
+Environment=PORT=18765
+Environment=NODE_ENV=production
+LoadCredential=publish:/etc/zhiye-share/publish
+Environment=TOKEN_FILE=%d/publish
+UMask=0077
+Restart=on-failure
+RestartSec=4
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+CapabilityBoundingSet=
+MemoryMax=640M
+TasksMax=64
+LimitCORE=0
+[Install]
+WantedBy=multi-user.target

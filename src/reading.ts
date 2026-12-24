@@ -2,6 +2,17 @@ import type { Page } from './model'
 
 export type Reading = { favorites: string[]; recent: Page[] }
 export const maxFavorites = 1000
+
+// Some editors write a new file in another folder and delete the original.
+// Only follow an unambiguous, newly appearing name in this library. This
+// changes what is displayed, never the location of a saved annotation.
+export function newPathForNote(path: string, previous: string[], next: string[]) {
+  const name = path.slice(path.lastIndexOf('/') + 1)
+  const sameName = (item: string) => item === name || item.endsWith('/' + name)
+  if (!previous.includes(path) || previous.some((p) => p !== path && sameName(p))) return
+  const matches = next.filter(sameName)
+  if (matches.length === 1 && matches[0] !== path) return matches[0]
+}
 const maxRecent = 100
 const bounded = (value: unknown, min: number, max: number): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max

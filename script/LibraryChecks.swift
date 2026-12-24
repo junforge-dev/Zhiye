@@ -8,6 +8,19 @@ enum LibraryChecks {
     try fm.createDirectory(at: base, withIntermediateDirectories: true)
     defer { try? fm.removeItem(at: base) }
     let lib = Library(base, filters: defaultFilters)
+    let temp = fm.temporaryDirectory.appendingPathComponent("watch-" + UUID().uuidString)
+    try fm.createDirectory(at: temp, withIntermediateDirectories: false)
+    defer { try? fm.removeItem(at: temp) }
+    let tempRoot = Library(temp, filters: []).root
+    let watched = FolderEventRoot(tempRoot)
+    let physical = realpath(temp.path, nil)!
+    defer { free(physical) }
+    let attachment = ".assets/演示 1.html"
+    for name in [String(cString: physical), tempRoot.path] {
+      precondition(watched.relativePath(name + "/" + attachment) == attachment)
+      precondition(watched.relativePath(name + "-other/" + attachment) == nil)
+    }
+    print("OK: folder events use either spelling of the root, even for removed attachments")
     let files = [
       ".private.md", "asset/image.svg", "asset/skip.md", "Assets/Other.html", "images/图片 1.png",
       "想法.assets/skip.md", "文章/思路.MD", "文章/assets/内页.md", "文章/附录.html", "我的笔记.markdown",
@@ -30,6 +43,12 @@ enum LibraryChecks {
     try fm.createSymbolicLink(
       at: base.appendingPathComponent(".assets/link.png"),
       withDestinationURL: base.appendingPathComponent("images/图片 1.png"))
+    try write(".assets/演示 实验.htm", "<canvas></canvas>")
+    try write("文章/.asset/数据.HTML", "<p>test</p>")
+    try write(".git/hidden.html")
+    try fm.createSymbolicLink(
+      at: base.appendingPathComponent(".assets/link.html"),
+      withDestinationURL: base.appendingPathComponent("文章/附录.html"))
     let result = try lib.list()
     let expected = [
       "文章/思路.MD", "文章/附录.html", "我的笔记.markdown", "articles/notes 1.md", "地理/图片#100%.md",
@@ -61,7 +80,16 @@ enum LibraryChecks {
       precondition((try? lib.resolve(item, notesOnly: false)) == nil)
     }
     precondition((try? lib.read(".assets/hidden.md")) == nil)
-    print("OK: hidden attachment folders allow only referenced local images")
+    for path in [".assets/演示 实验.htm", "文章/.asset/数据.HTML"] {
+      precondition((try? lib.read(path)) == nil)
+      precondition((try? lib.resolve(path, notesOnly: false)) == nil)
+      precondition((try? lib.read(path, htmlAttachment: true))?.hasPrefix("<") == true)
+    }
+    for path in [".assets/link.html", ".git/hidden.html", "文章/思路.MD", ".assets/site.js",
+      "Alias/附录.html", "文章/../文章/附录.html", ".asset/.private.html", "/tmp/doc.htm"] {
+      precondition((try? lib.read(path, htmlAttachment: true)) == nil)
+    }
+    print("OK: hidden HTML attachments are only readable through the dedicated local loader")
     let custom = Library(base, filters: defaultFilters + ["文章", "art*"])
     let filtered = try custom.list()
     precondition(filtered.count == 3)
@@ -83,6 +111,30 @@ enum LibraryChecks {
     precondition((try? storage.save(String(repeating: "甲", count: 400000))) == nil)
     precondition(storage.load() == "second")
     print("OK: body search, hidden sources, snapshot persistence and isolation")
+    // Neither file moves nor an editor's replace-on-save operation should
+    // send the reader to an unrelated item in its history.
+    do {
+      let path = "刷新/原分类/笔记.md"
+      try write(path, "# 原文")
+      let original = try lib.resolve(path)
+      let open = OpenNoteLocation(path: path, url: original)
+      let renamed = "刷新/原分类/已改名.md"
+      try fm.moveItem(at: original, to: base.appendingPathComponent(renamed))
+      let names = try lib.list()
+      precondition(open.destination(in: lib, files: names) == renamed)
+      precondition(open.destination(in: lib, files: ["其他/已改名.md"]) == nil)
+      let active = OpenNoteLocation(path: renamed, url: try lib.resolve(renamed))
+      try fm.moveItem(at: base.appendingPathComponent("刷新/原分类"),
+                      to: base.appendingPathComponent("刷新/新分类"))
+      let moved = "刷新/新分类/已改名.md"
+      try Data("# 新文".utf8).write(to: base.appendingPathComponent(moved), options: .atomic)
+      let rescanned = try lib.list()
+      precondition(active.destination(in: lib, files: rescanned) == moved)
+      precondition(active.destination(in: lib, files: [renamed, moved]) == nil)
+      try fm.removeItem(at: base.appendingPathComponent("刷新"))
+      precondition(active.destination(in: lib, files: ["其他/已改名.md"]) == nil)
+      print("OK: same note after rename and atomic rewrite, limited to visible notes in the library")
+    }
     let unfiltered = try Library(base, filters: []).list()
     precondition(unfiltered.count > result.count && !unfiltered.contains(".assets/hidden.md"))
     let folder = base.appendingPathComponent("大量测试")

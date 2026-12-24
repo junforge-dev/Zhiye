@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>窗宽与窗位</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #fff;
+        --ink: #20222e;
+        --muted: #686d80;
+        --border: #e2e5ef;
+        --accent: #5049cc;
+        --tint: #f7f8fc;
+        --wash: #e9e9ff;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #1c1d23;
+          --ink: #f0f1fa;
+          --muted: #afb5c7;
+          --border: #373949;
+          --accent: #b9b5ff;
+          --tint: #24262f;
+          --wash: #363651;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 20px;
+        background: var(--bg);
+        color: var(--ink);
+        font:
+          14px/1.5 -apple-system,
+          'PingFang SC',
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+      }
+      main {
+        max-width: 980px;
+        margin: auto;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+        gap: 28px;
+        align-items: center;
+      }
+      svg {
+        display: block;
+        width: 100%;
+        overflow: visible;
+      }
+      svg text {
+        fill: var(--muted);
+        font-size: 12px;
+      }
+      .head,
+      label,
+      .bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .head {
+        color: var(--muted);
+        font-size: 13px;
+      }
+      button {
+        border: none;
+        background: transparent;
+        color: var(--accent);
+        font: inherit;
+        padding: 3px 5px;
+        border-radius: 5px;
+        cursor: pointer;
+      }
+      button:hover {
+        background: var(--wash);
+      }
+      .params {
+        display: grid;
+        gap: 13px;
+      }
+      output {
+        color: var(--accent);
+        font-weight: 600;
+      }
+      input {
+        margin: 6px 0 0;
+        width: 100%;
+        accent-color: var(--accent);
+        display: block;
+      }
+      .readout {
+        background: var(--tint);
+        padding: 10px 12px;
+        border-radius: 9px;
+        font-size: 13px;
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        justify-content: space-between;
+      }
+      .bars {
+        border-top: 1px solid var(--border);
+        padding-top: 13px;
+        display: grid;
+        gap: 8px;
+        margin-top: 17px;
+      }
+      .bar {
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .bar i {
+        display: block;
+        flex: 1;
+        min-width: 0;
+        border-radius: 4px;
+        height: 20px;
+        border: 1px solid var(--border);
+        background: linear-gradient(90deg, #000, #fff);
+      }
+      @media (max-width: 575px) {
+        body {
+          padding: 14px;
+        }
+        .grid {
+          grid-template-columns: minmax(0, 1fr);
+          gap: 12px;
+        }
+        svg {
+          max-height: 202px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="grid">
+        <section>
+          <div class="head">输出灰度 <button id="reset" type="button">恢复</button></div>
+          <svg
+            viewBox="0 0 328 206"
+            role="img"
+            aria-label="输入灰度与输出灰度的关系，圆点表示当前采样"
+          >
+            <defs>
+              <clipPath id="bounds"><rect width="276" height="165" x="-2" y="-2" /></clipPath>
+            </defs>
+            <g transform="translate(34 13)">
+              <g clip-path="url(#bounds)">
+                <rect id="range" width="0" height="160" fill="var(--wash)" />
+                <path
+                  d="M0 0H272M0 80H272M136 0V160M272 0V160"
+                  stroke="var(--border)"
+                  stroke-dasharray="4 4"
+                  fill="none"
+                />
+                <path d="M0 0V160H272" stroke="var(--muted)" fill="none" />
+                <path
+                  id="slope"
+                  fill="none"
+                  stroke="var(--accent)"
+                  stroke-width="3"
+                  stroke-linejoin="round"
+                />
+                <path id="sample" fill="none" stroke="var(--muted)" stroke-dasharray="3 3" />
+              </g>
+              <circle id="pt" r="5" stroke="var(--bg)" stroke-width="2" fill="var(--accent)" />
+              <text x="-7" y="4" text-anchor="end">255</text>
+              <text x="-7" y="84" text-anchor="end">128</text>
+              <text y="180" text-anchor="middle">0</text>
+              <text x="136" y="180" text-anchor="middle">输入灰度</text>
+              <text x="272" y="180" text-anchor="middle">255</text>
+            </g>
+          </svg>
+        </section>
+        <section class="params">
+          <div>
+            <label for="width">窗宽 <output for="width" id="w"></output></label
+            ><input type="range" id="width" min="16" max="256" value="160" step="4" />
+          </div>
+          <div>
+            <label for="level">窗位 <output for="level" id="l"></output></label
+            ><input type="range" id="level" min="0" max="255" value="128" />
+          </div>
+          <div>
+            <label for="value">采样点 <output for="value" id="x"></output></label
+            ><input type="range" id="value" min="0" max="255" value="96" />
+          </div>
+          <div class="readout">
+            <span>输入区间 <b id="band"></b></span
+            ><span>输出 <output id="y" for="value level width"></output></span>
+          </div>
+        </section>
+      </div>
+      <div class="bars">
+        <div class="bar">原始<i></i></div>
+        <div class="bar">映射<i id="mapped"></i></div>
+      </div>
+    </main>
+    <script>
+      const el = (id) => document.getElementById(id)
+      function draw() {
+        const [w, l, x] = ['width', 'level', 'value'].map((id) => el(id).valueAsNumber)
+        const start = l - w / 2,
+          end = l + w / 2
+        const y = 255 * Math.min(1, Math.max(0, (x - start) / w))
+        const u = (n) => (272 * n) / 255,
+          v = 160 * (1 - y / 255)
+        el('w').value = w
+        el('l').value = l
+        el('x').value = x
+        el('y').value = Math.round(y)
+        el('band').textContent = start + ' – ' + end
+        el('range').setAttribute('x', u(start))
+        el('range').setAttribute('width', u(w))
+        el('slope').setAttribute('d', `M-150 160 H${u(start)} L${u(end)} 0 H422`)
+        el('sample').setAttribute('d', `M0 ${v} H${u(x)} V160`)
+        el('pt').setAttribute('cx', u(x))
+        el('pt').setAttribute('cy', v)
+        el('mapped').style.background =
+          `linear-gradient(90deg,#000 ${start / 2.55}%,#fff ${end / 2.55}%)`
+      }
+      document.querySelectorAll('input').forEach((input) => input.addEventListener('input', draw))
+      el('reset').addEventListener('click', () => {
+        document.querySelectorAll('input').forEach((input) => {
+          input.value = input.defaultValue
+        })
+        draw()
+      })
+      draw()
+    </script>
+  </body>
+</html>

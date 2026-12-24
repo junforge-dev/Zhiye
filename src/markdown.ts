@@ -38,7 +38,12 @@ export function parseNote(key: string, text: string, signal: AbortSignal): Promi
       w.onerror = w.onmessage = null
       if (event.data.error) return reject(new Error(event.data.error))
       const result = event.data
-      const cost = text.length + result.chunks.reduce((sum, s) => sum + s.length, 0)
+      const cost =
+        text.length +
+        result.chunks.reduce(
+          (sum, s) => sum + (typeof s === 'string' ? s.length : s.source.length + s.title.length),
+          0,
+        )
       if (hit && cache.get(key) === hit) {
         cache.delete(key)
         used -= hit.cost
@@ -54,7 +59,10 @@ export function parseNote(key: string, text: string, signal: AbortSignal): Promi
       }
       resolve(result)
     }
-    w.postMessage({ text })
+    w.postMessage({
+      text,
+      demos: !windows && window.paperInlineDemos === true,
+    })
   })
 }
 
@@ -75,7 +83,7 @@ DOMPurify.addHook('uponSanitizeAttribute', (node, attr) => {
       /^(?:app|popover|toast|modal|find|scrim|loading|photo|sidebar|tree|tree-row|settings-menu|find-tools|brand|section-title|segments|history|context|style-panel|outline|divider|interactive|aa|library-menu|article|panel-head|stretch|scroller|blank|row|match|hide|trail|book|search)$/
     attr.attrValue = attr.attrValue
       .split(/\s+/)
-      .filter((x) => !appClass.test(x))
+      .filter((x) => !appClass.test(x) && !x.startsWith('demo-') && !x.startsWith('ink-'))
       .join(' ')
   }
   if (attr.attrName === 'style') {
@@ -136,7 +144,7 @@ export function refreshImages(article: HTMLElement, changed?: Set<string>) {
   }
 }
 
-export function cleanChunk(html: string, id: string, path: string, version: number, root: string) {
+function safeFragment(html: string) {
   const section = DOMPurify.sanitize(html, {
     RETURN_DOM_FRAGMENT: true,
     FORBID_TAGS: [
@@ -187,6 +195,17 @@ export function cleanChunk(html: string, id: string, path: string, version: numb
     ALLOW_DATA_ATTR: false,
   })
   if (!section) throw new Error('无法安全地显示这段内容')
+  return section
+}
+export function cleanChunk(
+  html: string,
+  id: string,
+  path: string,
+  version: number,
+  root: string,
+  imageRoot?: string,
+) {
+  const section = safeFragment(html)
   for (const img of section.querySelectorAll('img')) {
     const src = img.getAttribute('src')
     img.loading = 'lazy'
@@ -194,7 +213,7 @@ export function cleanChunk(html: string, id: string, path: string, version: numb
     if (src && /^data:image\/(?:webp|gif|bmp|jpe?g|png|avif);base64,/i.test(src)) continue
     try {
       if (!src) throw new Error()
-      const next = localLink(id, path, localImageSource(src), root)
+      const next = localLink(id, path, localImageSource(src, imageRoot), root)
       const url = new URL(resource(id, next.path))
       url.hash = next.anchor
       url.searchParams.set('v', String(version))

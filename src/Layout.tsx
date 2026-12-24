@@ -2,13 +2,9 @@ import { useLayoutEffect, useRef, useState, type PointerEvent, type KeyboardEven
 import { isHTML, native, type Menu, type WindowChrome } from './model'
 import { keepReadingPosition } from './Reader'
 
-const minWidth = 210
-function maxWidth() {
-  return Math.floor(Math.min(540, innerWidth <= 840 ? innerWidth * 0.87 : innerWidth - 500))
-}
-const fit = (width: number) => Math.max(minWidth, Math.min(maxWidth(), Math.round(width)))
-
 interface Drag {
+  target: HTMLElement
+  limit: number
   pointer: number
   start: number
   width: number
@@ -20,14 +16,36 @@ interface Drag {
 
 // Use the divider's own pointer capture so a drag can cross an iframe and end
 // anywhere. Do not rerender the tree, article or bridge preferences on each move.
-export function SidebarGrip({ resize }: { resize: (width: number) => void }) {
+export function SidebarGrip({
+  resize,
+  side = 'left',
+}: {
+  resize: (width: number) => void
+  side?: 'left' | 'right'
+}) {
+  const right = side === 'right'
+  const direction = right ? -1 : 1
+  const preview = right ? '--outline-preview' : '--preview'
+  const minWidth = right ? 232 : 210
+  function maxWidth(panel: HTMLElement) {
+    // Match the CSS limit and leave at least 500px for the reading sheet.
+    const available = right
+      ? panel.closest('main')!.clientWidth - 500 - parseFloat(getComputedStyle(panel).right)
+      : innerWidth <= 840
+        ? innerWidth * 0.87
+        : innerWidth - 500
+    return Math.max(minWidth, Math.floor(Math.min(540, available)))
+  }
+  const fit = (width: number, limit: number) =>
+    Math.max(minWidth, Math.min(limit, Math.round(width)))
+
   const grip = useRef<HTMLDivElement>(null)
   const drag = useRef<Drag | null>(null)
   function sync() {
     const gripEl = grip.current
     if (!gripEl?.parentElement || drag.current) return
     gripEl.setAttribute('aria-valuenow', String(gripEl.parentElement.offsetWidth))
-    gripEl.setAttribute('aria-valuemax', String(maxWidth()))
+    gripEl.setAttribute('aria-valuemax', String(maxWidth(gripEl.parentElement)))
   }
   function finish(commit: boolean) {
     const d = drag.current
@@ -36,10 +54,10 @@ export function SidebarGrip({ resize }: { resize: (width: number) => void }) {
     drag.current = null
     cancelAnimationFrame(d.frame)
     if (handle.hasPointerCapture(d.pointer)) handle.releasePointerCapture(d.pointer)
-    const aside = handle.parentElement!
+    delete handle.dataset.dragging
     document.body.classList.remove('resizing')
     handle.style.removeProperty('--guide')
-    aside.style.removeProperty('--preview')
+    d.target.style.removeProperty(preview)
     if (commit && d.current !== d.width) resize(d.current)
     requestAnimationFrame(() => {
       d.restore()
@@ -49,7 +67,9 @@ export function SidebarGrip({ resize }: { resize: (width: number) => void }) {
   }
   useLayoutEffect(() => {
     const ro = new ResizeObserver(sync)
-    ro.observe(grip.current!.parentElement!)
+    const panel = grip.current!.parentElement!
+    ro.observe(panel)
+    if (right) ro.observe(panel.closest('main')!)
     sync()
     const cancel = () => finish(false)
     const escape = (e: globalThis.KeyboardEvent) => {
@@ -77,9 +97,13 @@ export function SidebarGrip({ resize }: { resize: (width: number) => void }) {
   function begin(e: PointerEvent<HTMLDivElement>) {
     if (!e.isPrimary || e.button !== 0 || drag.current) return
     const handle = e.currentTarget
-    const width = handle.parentElement!.offsetWidth
+    const panel = handle.parentElement!
+    const width = panel.offsetWidth
+    handle.dataset.dragging = 'true'
     handle.setPointerCapture(e.pointerId)
     drag.current = {
+      target: right ? panel.closest('main')! : panel,
+      limit: maxWidth(panel),
       pointer: e.pointerId,
       start: e.clientX,
       width,
@@ -93,16 +117,16 @@ export function SidebarGrip({ resize }: { resize: (width: number) => void }) {
   function update(e: PointerEvent<HTMLDivElement>) {
     const d = drag.current
     if (!d || d.pointer !== e.pointerId) return
-    d.current = fit(d.width + e.clientX - d.start)
+    d.current = fit(d.width + direction * (e.clientX - d.start), d.limit)
     if (d.frame) return
     d.frame = requestAnimationFrame(() => {
       d.frame = 0
       const handle = grip.current
       if (!handle || d !== drag.current) return
       if (d.guide) {
-        handle.style.setProperty('--guide', d.current - d.width + 'px')
+        handle.style.setProperty('--guide', direction * (d.current - d.width) + 'px')
       } else {
-        handle.parentElement!.style.setProperty('--preview', d.current + 'px')
+        d.target.style.setProperty(preview, d.current + 'px')
         d.restore()
       }
     })
@@ -114,13 +138,14 @@ export function SidebarGrip({ resize }: { resize: (width: number) => void }) {
   }
   function keydown(e: KeyboardEvent<HTMLDivElement>) {
     if (drag.current) return
-    const delta = e.shiftKey ? 40 : 10
+    const delta = direction * (e.shiftKey ? 40 : 10)
+    const limit = maxWidth(e.currentTarget.parentElement!)
     const x = e.currentTarget.parentElement!.offsetWidth
     const targets: Record<string, number> = {
-      ArrowLeft: fit(x - delta),
-      ArrowRight: fit(x + delta),
+      ArrowLeft: fit(x - delta, limit),
+      ArrowRight: fit(x + delta, limit),
       Home: minWidth,
-      End: maxWidth(),
+      End: limit,
       Enter: 0,
     }
     if (Object.hasOwn(targets, e.key)) {
@@ -130,15 +155,15 @@ export function SidebarGrip({ resize }: { resize: (width: number) => void }) {
   }
   return (
     <div
-      className="sidebar-grip"
+      className={right ? 'outline-grip' : 'sidebar-grip'}
       ref={grip}
       tabIndex={0}
       role="separator"
-      aria-label="侧栏宽度"
+      aria-label={right ? '右栏宽度' : '侧栏宽度'}
       aria-orientation="vertical"
-      aria-controls="files"
+      aria-controls={right ? 'article-outline' : 'files'}
       aria-valuemin={minWidth}
-      title="拖动调整侧栏宽度，双击恢复默认"
+      title={right ? '拖动调整右栏宽度，双击恢复默认' : '拖动调整侧栏宽度，双击恢复默认'}
       onPointerDown={begin}
       onPointerMove={update}
       onKeyDown={keydown}
@@ -177,6 +202,8 @@ export function useTitlebar(
   chrome: WindowChrome,
   canGoBack: boolean,
   canGoForward: boolean,
+  reviewing: boolean,
+  dialogOpen: boolean,
 ) {
   useLayoutEffect(() => {
     const main = document.querySelector('main')!
@@ -190,7 +217,11 @@ export function useTitlebar(
     function layout() {
       if (!window.paperChrome || document.body.classList.contains('resizing')) return
       const zones: number[][] = []
-      const modal = menu === 'filters' || menu === 'trust' || Boolean(document.querySelector('dialog'))
+      const modal =
+        dialogOpen ||
+        menu === 'filters' ||
+        menu === 'trust' ||
+        Boolean(document.querySelector('dialog:not(.demo-window),dialog:modal'))
       const drawer = innerWidth <= 840 && !hidden
       if (!modal && sidebarTop && sideToggle && !hidden) {
         zones.push([
@@ -206,6 +237,7 @@ export function useTitlebar(
       }
       const config = {
         zones,
+        reviewing,
         hasDocument: !!page,
         canGoBack,
         canGoForward,
@@ -275,5 +307,5 @@ export function useTitlebar(
       strip.removeEventListener('pointerenter', show)
       bar.removeEventListener('focusin', show)
     }
-  }, [libraryId, page, menu, fixed, hidden, chrome, canGoBack, canGoForward])
+  }, [libraryId, page, menu, fixed, hidden, chrome, canGoBack, canGoForward, reviewing, dialogOpen])
 }

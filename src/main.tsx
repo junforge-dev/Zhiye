@@ -12,9 +12,24 @@ import { createRoot } from 'react-dom/client'
 import { FileMenu, type FileTarget } from './FileMenu'
 import { imageExtension } from './localLinks'
 import { invalidateNotes, refreshImages } from './markdown'
-import { checkpoint, loadReading, markVisit, maxFavorites, type Reading } from './reading'
+import {
+  checkpoint,
+  loadReading,
+  markVisit,
+  maxFavorites,
+  newPathForNote,
+  type Reading,
+} from './reading'
 import { FindPanel } from './Find'
+import { Annotations, supportsAnnotations } from './Annotations'
+import type { AnnotationPanel } from './AnnotationPanel'
+import demoTemplate from '../guides/交互演示模板.md?raw'
+import { SharePanel } from './SharePanel'
 import { Sidebar } from './Sidebar'
+import { hasReviews, useReviews } from './useReviews'
+import { ReviewBar, ReviewPane, ReviewReadingFeedback } from './ReviewPane'
+import { visibleLink } from './NotePicker'
+import { ReviewDialog, ReviewSelection, selectedPrompt } from './ReviewDialogs'
 import {
   Toolbar,
   StylePanel,
@@ -24,7 +39,7 @@ import {
   ReadingPanel,
   ClearRecent,
 } from './Controls'
-import { Reader, NoNotes, jump, keepReadingPosition, savePlace } from './Reader'
+import { Reader, NoNotes, jump, keepReadingPosition, savePlace, type ReadReceipt } from './Reader'
 import { useRoomForOutline, useTitlebar } from './Layout'
 import {
   native,
@@ -46,11 +61,16 @@ import {
 import 'katex/dist/katex.min.css'
 import './ui.css'
 import './article.css'
+import './review.css'
+import './annotations.css'
+import './readingTheme.css'
 
 const narrow = window.matchMedia('(max-width: 840px)')
 const dark = window.matchMedia('(prefers-color-scheme: dark)')
 type Vault = { data: Library; idx: Index }
 type Trail = { pages: Page[]; at: number }
+type ScanReceipt = { count: number; missing?: boolean; failed?: boolean; skipped?: number }
+type Refresh = { tree?: ScanReceipt; note?: ReadReceipt }
 
 // Keep filtered entries for later, but never enable a command with no reachable note.
 function historyTarget({ pages, at }: Trail, idx: Index | undefined, step: -1 | 1) {
@@ -61,12 +81,15 @@ function historyTarget({ pages, at }: Trail, idx: Index | undefined, step: -1 | 
   }
   return -1
 }
+const waitingIndex = indexNotes({ files: [], demo: false })
 const initial: Page = { path: '' }
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 function Paper() {
   const [vault, setVault] = useState<Vault>()
+  const [expanded, setExpanded] = useState(() => new Set<string>())
   const [page, setPage] = useState<Page>(initial)
-  const [version, setVersion] = useState(0)
+  const [{ version, force }, setRead] = useState({ version: 0, force: false })
+  const [studyRevision, refreshStudy] = useState(0)
   const [reading, setReading] = useState<Reading>(() => loadReading())
   const records = useRef(reading)
   const scrollTimer = useRef(0)
@@ -81,15 +104,16 @@ function Paper() {
   const [fullScreen, setFullScreen] = useState(false)
   const [hidden, setHidden] = useState(narrow.matches)
   const [night, setNight] = useState(dark.matches)
+  const [sharing, setSharing] = useState('')
   const [menu, setMenu] = useState<Menu>('none')
   const [ctx, setCtx] = useState<FileTarget>()
   const [extraRule, setExtraRule] = useState('')
   const [outline, setOutline] = useState<Heading[]>([])
-  const [folded, setFolded] = useState(false)
+  const folded = layout.outlineFolded
   const [trusted, setTrusted] = useState(false)
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
-  const [refreshing, setRefreshing] = useState(false)
+  const [refresh, setRefresh] = useState<Refresh>()
   const refreshRequested = useRef(false)
   const delay = useRef(0)
   const trail = useRef<Trail>({ pages: [], at: -1 })
@@ -98,38 +122,114 @@ function Paper() {
   const turns = useRef(0)
   const data = vault?.data
   const room = useRoomForOutline()
-  const reserved =
-    layout.dockOutline && room && !!page.path && !isHTML(page.path) && outline.length > 0
-  const docked = reserved && !folded
+  const [annotations, setAnnotations] = useState<AnnotationPanel>()
+  const canAnnotate = supportsAnnotations && !!page.path && !isHTML(page.path)
+  const hasPanel = !!outline.length || canAnnotate
+  const refreshNote = useCallback(() => {
+    const force = refreshRequested.current
+    setRead((prev) => ({ version: prev.version + 1, force }))
+  }, [])
+  const onRead = useCallback((note: ReadReceipt) => {
+    if (!refreshRequested.current) return false
+    setRefresh((job) => job && { ...job, note })
+    return true
+  }, [])
+  const pinned = layout.dockOutline && room && !!page.path && !isHTML(page.path) && hasPanel
+  const docked = pinned && !folded
   useLayoutEffect(() => {
-    if (reserved && menu === 'outline') {
+    if (pinned && menu === 'outline') {
       setMenu('none')
-      setFolded(false)
-    } else if (!outline.length && menu === 'outline') setMenu('none')
-  }, [reserved, menu, outline.length])
+      if (folded) changeLayout({ outlineFolded: false })
+    } else if (!hasPanel && menu === 'outline') setMenu('none')
+  }, [pinned, menu, hasPanel, folded])
   const canGoBack = historyTarget(trail.current, vault?.idx, -1) >= 0
   const canGoForward = historyTarget(trail.current, vault?.idx, 1) >= 0
-  useTitlebar(
-    data?.id,
-    page.path,
-    menu,
-    layout.fixedTitle,
-    !data || hidden,
-    chrome,
-    canGoBack,
-    canGoForward,
-  )
   const notify = useCallback((s: string, duration = 3000) => {
     setNotice(s)
     clearTimeout(delay.current)
     delay.current = window.setTimeout(() => setNotice(''), duration)
   }, [])
+  const reviews = useReviews(notify)
+  // Only a receipt for the currently rendered page can complete a manual
+  // refresh. A later navigation or filesystem notification supersedes it.
+  const note = refresh?.note
+  const noteReady =
+    !page.path ||
+    !!(note && note.id === data?.id && note.path === page.path && note.version === version)
+  const progress = !refresh
+    ? ''
+    : !noteReady
+      ? refresh.tree
+        ? '正在刷新当前笔记…'
+        : '正在刷新当前笔记和目录…'
+      : '正在刷新目录…'
+  useEffect(() => {
+    const tree = refresh?.tree
+    if (!tree || !noteReady || !refreshRequested.current) return
+    refreshRequested.current = false
+    setRefresh(undefined)
+    const failed = !!page.path && !note?.ok
+    if (tree.failed)
+      notify(failed ? '目录和当前笔记刷新失败，已保留上次内容。' : '目录刷新失败，已保留上次目录。')
+    else if (tree.skipped)
+      notify(
+        `目录中有 ${tree.skipped} 项未能读取。${failed ? '当前笔记刷新失败。' : '请检查读取权限。'}`,
+      )
+    else if (failed) notify('目录已更新，当前笔记读取失败。请检查文件后重试。')
+    else if (tree.missing) notify('目录已更新，原笔记已移动或删除。')
+    else notify(`笔记库已刷新 · ${tree.count} 篇笔记`, 1550)
+  }, [refresh, noteReady, note, page.path, notify])
+  const reviewing = reviews.reviewing
+  const book = {
+    key: data?.reviewKey,
+    name: data?.name || '笔记库',
+    index: vault?.idx || waitingIndex,
+    expanded,
+    active: page.path,
+  }
+  function addPrompt(text: string, comment?: string) {
+    const selected =
+      text && book.key && book.index.byPath.has(book.active)
+        ? { library: book.key, path: book.active }
+        : undefined
+    reviews.remember(text, selected, comment)
+  }
+  const beforeReview = useRef<
+    | {
+        id: string
+        page: Page
+        at: number
+        folded: boolean
+        hidden: boolean
+        narrow: boolean
+        lookedUp: boolean
+      }
+    | undefined
+  >(undefined)
+  useTitlebar(
+    data?.id,
+    reviewing ? '' : page.path,
+    menu,
+    reviewing || layout.fixedTitle,
+    (!data && !hasReviews) || hidden,
+    chrome,
+    !reviewing && canGoBack,
+    !reviewing && canGoForward,
+    reviewing,
+    !!reviews.dialog || !!sharing,
+  )
   const close = useCallback(() => setMenu('none'), [])
+  function togglePinnedPanel() {
+    afterLayout.current = keepReadingPosition(true)
+    changeLayout({ outlineFolded: !folded })
+  }
   function toggle(next: Menu) {
     setExtraRule('')
-    if (next === 'outline' && reserved) {
+    if (next === 'outline' && canAnnotate && !docked && menu !== 'outline' && !outline.length)
+      annotations?.show(true)
+    if (next === 'outline' && pinned) {
       close()
-      setFolded((old) => !old)
+      togglePinnedPanel()
       return
     }
     if (narrow.matches && (next === 'style' || next === 'outline')) setHidden(true)
@@ -223,8 +323,11 @@ function Paper() {
       }
       setMenu('none')
       setTrusted(false)
-      setFolded(false)
       setOutline([])
+      // Returning to the same path during a slow scan mounts a new reader.
+      // A receipt from the previous visit must not finish that reader's load.
+      if (refreshRequested.current && next.path !== active.current.path) refreshNote()
+      setSharing('')
       setPage(next)
       active.current = next
       if (next.path && library.current) {
@@ -235,7 +338,7 @@ function Paper() {
         }).catch((e) => notify(message(e)))
       }
     },
-    [notify, keepPage, storeReading],
+    [notify, keepPage, storeReading, refreshNote],
   )
   const visitHistory = useCallback(
     (index: number) => {
@@ -283,10 +386,17 @@ function Paper() {
       if (kind === 'reload') {
         if (refreshRequested.current) return
         refreshRequested.current = true
-        setRefreshing(true)
+        setNotice('')
+        setRefresh({})
         invalidateNotes()
+        refreshNote()
+        if (isHTML(active.current.path)) setTrusted(false)
+        else document.dispatchEvent(new Event('paper-check-attachments'))
+      } else if (refreshRequested.current) {
+        setRefresh((job) => job && { ...job, tree: undefined })
       }
       const serial = ++turns.current
+      let receipt: ScanReceipt = { count: 0, failed: true }
       const timer = window.setTimeout(() => setBusy(true), 240)
       try {
         const data = await native<Library>('scan')
@@ -294,11 +404,17 @@ function Paper() {
         const previous = library.current
         const same = previous?.data.id === data.id
         if (same && data.error && active.current.path) {
-          notify(`笔记库暂时无法读取，已保留上次内容。可按 ${shortcut('R')} 重试。`)
+          if (!refreshRequested.current)
+            notify(`笔记库暂时无法读取，已保留上次内容。可按 ${shortcut('R')} 重试。`)
           return
         }
         if (!same) {
+          if (previous && refreshRequested.current) {
+            refreshRequested.current = false
+            setRefresh(undefined)
+          }
           clearTimeout(scrollTimer.current)
+          setExpanded(new Set(data.demo ? ['读书笔记', '技术手记'] : []))
           records.current = loadReading(data.reading)
           setReading(records.current)
         }
@@ -313,12 +429,30 @@ function Paper() {
           setLayout({ ...initialLayout, ...data.layout })
         }
         const preferred = (same && current) || data.last || records.current.recent[0]?.path || ''
-        const retained = idx.byPath.get(preferred)?.path || idx.names.get(normalized(preferred))
+        const existing = idx.byPath.get(preferred)?.path || idx.names.get(normalized(preferred))
+        const blocked = data.unreadable?.some((p) => current === p || current.startsWith(p + '/'))
+        const moved =
+          !existing && same && current && !blocked && kind !== 'filters' && kind !== 'change'
+            ? (data.movedFrom === current && data.movedTo && idx.byPath.get(data.movedTo)?.path) ||
+              newPathForNote(current, previous.data.files, data.files)
+            : undefined
+        const retained = existing || moved
         setFailure(data.error)
-        if (same && refreshRequested.current && !data.error) {
-          setVersion((v) => v + 1)
-          if (isHTML(current)) setTrusted(false)
-          notify(`笔记库已刷新 · ${data.files.length} 篇笔记`, 1550)
+        receipt = {
+          count: data.files.length,
+          skipped: data.unreadable?.length,
+          failed: !!data.error,
+          missing: !!(same && current && !retained),
+        }
+        // A temporarily unavailable folder is not a deletion. Keep the
+        // previous article and retry the same path when access comes back.
+        if (same && current && blocked && !retained) return
+        if (moved) {
+          savePlace(active.current)
+          const nextPage = { ...active.current, path: moved, anchor: undefined }
+          if (trail.current.at >= 0) trail.current.pages[trail.current.at] = nextPage
+          display(nextPage, 'jump')
+          return
         }
         if (same && current && !retained) {
           // A filter or an external deletion removed the current file.
@@ -334,18 +468,17 @@ function Paper() {
       } catch (e) {
         if (serial === turns.current) {
           setFailure(message(e))
-          if (refreshRequested.current) notify('刷新失败。' + message(e))
+          if (!refreshRequested.current && kind !== 'start') notify('刷新失败。' + message(e))
         }
       } finally {
         clearTimeout(timer)
         if (serial === turns.current) {
           setBusy(false)
-          refreshRequested.current = false
-          setRefreshing(false)
+          if (refreshRequested.current) setRefresh((job) => job && { ...job, tree: receipt })
         }
       }
     },
-    [display, visitHistory, notify],
+    [display, visitHistory, notify, refreshNote],
   )
   useEffect(() => {
     void scan('start')
@@ -366,8 +499,13 @@ function Paper() {
   useLayoutEffect(() => {
     const restore = afterLayout.current
     afterLayout.current = undefined
-    restore?.()
-  }, [style, layout.dockOutline, hidden])
+    if (restore) {
+      restore()
+      // Reset the passive resize observer to the corrected position. Its
+      // previous sample may predate the final frame of a divider drag.
+      document.dispatchEvent(new Event('paper-layout'))
+    }
+  }, [style, layout.dockOutline, layout.sidebarWidth, layout.outlineWidth, hidden, folded])
   function update(change: ReadingStyle) {
     afterLayout.current = keepReadingPosition()
     setStyle(change)
@@ -379,8 +517,7 @@ function Paper() {
   }
   function dock(on: boolean) {
     afterLayout.current = keepReadingPosition(true)
-    setFolded(false)
-    changeLayout({ dockOutline: on })
+    changeLayout({ dockOutline: on, outlineFolded: false })
     setMenu(on ? 'none' : 'outline')
   }
   async function apply(filters: string[]) {
@@ -398,14 +535,105 @@ function Paper() {
     setCtx({ item, x: e.clientX, y: e.clientY })
     setMenu('context')
   }
+  function enterReviews(reset = false) {
+    setNotice('')
+    if (reviews.mode === 'reading') {
+      keepPage(true)
+      const prior = { ...active.current }
+      savePlace(prior)
+      beforeReview.current = {
+        id: data?.id || '',
+        page: prior,
+        at: trail.current.at,
+        folded,
+        hidden,
+        narrow: narrow.matches,
+        lookedUp: false,
+      }
+    }
+    close()
+    setHidden(narrow.matches)
+    reviews.show(reset || reviews.mode === 'reading')
+  }
+  function leaveReviews() {
+    const saved = beforeReview.current
+    beforeReview.current = undefined
+    close()
+    reviews.read()
+    setHidden(narrow.matches || (!!saved && !saved.narrow && saved.hidden))
+    if (
+      !saved ||
+      data?.id !== saved.id ||
+      !saved.page.path ||
+      !vault?.idx.byPath.has(saved.page.path)
+    )
+      return
+    if (saved.lookedUp && saved.page.path !== page.path) {
+      const keep = trail.current.pages[saved.at]
+      if (keep?.path === saved.page.path) {
+        trail.current.pages[saved.at] = saved.page
+        visitHistory(saved.at)
+      } else display(saved.page)
+    } else if (saved.lookedUp && saved.page.position !== undefined) {
+      const position = saved.page.position
+      afterReview.current = () => document.querySelector('.scroller')?.scrollTo({ top: position })
+    }
+    if (folded !== saved.folded) changeLayout({ outlineFolded: saved.folded })
+  }
+  const afterReview = useRef<(() => void) | undefined>(undefined)
+  useLayoutEffect(() => {
+    if (!reviewing) {
+      afterReview.current?.()
+      afterReview.current = undefined
+    }
+  }, [reviewing])
   async function act(command: string, value = '') {
     try {
+      if (canAnnotate && /^ink(Highlight|Underline|Wave|Comment|Undo|Redo)$/.test(command)) {
+        document.dispatchEvent(
+          new CustomEvent('paper-ink-command', { detail: command.slice(3).toLowerCase() }),
+        )
+        return
+      }
+      if (supportsAnnotations && data && /^study(Backup|Restore|Move|Undo)$/.test(command)) {
+        if (reviews.dialog || document.querySelector('dialog:modal,.ink-writer')) {
+          notify('请先完成当前编辑。')
+          return
+        }
+        close()
+        keepPage(true)
+        const result = await native<{ reading?: string; message?: string }>('study', {
+          id: data.id,
+          command,
+        })
+        if (library.current?.data.id !== data.id) return
+        if (result.reading) {
+          clearTimeout(scrollTimer.current)
+          const next = loadReading(result.reading)
+          records.current = next
+          setReading(next)
+          const saved = next.recent.find((x) => x.path === active.current.path)
+          if (saved) {
+            active.current = { ...saved }
+            trail.current.pages[trail.current.at] = { ...saved }
+            setPage({ ...saved })
+          }
+          document.dispatchEvent(new Event('paper-review-refresh'))
+          if (refreshRequested.current) refreshNote()
+          refreshStudy((n) => n + 1)
+        }
+        if (result.message) notify(result.message, 4200)
+        return
+      }
       if (windows && command === 'fullScreenChanged') {
         setFullScreen(value === 'true')
         return
       }
       if (windows && command === 'frameEscape') {
-        if (document.activeElement instanceof HTMLIFrameElement && !document.querySelector('dialog[open]'))
+        if (
+          document.activeElement instanceof HTMLIFrameElement &&
+          !document.querySelector('dialog[open]')
+        )
           escape()
         return
       }
@@ -435,9 +663,16 @@ function Paper() {
         if (library.current?.data.id !== event.id) return
         const here = normalized(active.current.path)
         const changes = new Set(event.paths.map(normalized))
-        if (here && (changes.has(here) || (event.html && normalized(event.html) === here))) {
+        if (here && !isHTML(here) && event.paths.some(isHTML))
+          document.dispatchEvent(new CustomEvent('paper-check-attachments', { detail: changes }))
+        if (
+          here &&
+          (changes.has(here) ||
+            (event.html && normalized(event.html) === here) ||
+            (event.refresh && !event.paths.length))
+        ) {
           if (isHTML(here)) setTrusted(false)
-          setVersion((v) => v + 1)
+          refreshNote()
         } else if (here && !isHTML(here) && event.paths.some((p) => imageExtension.test(p))) {
           // An image-only save must not re-read the note or reload unrelated images.
           const article = document.querySelector<HTMLElement>('article.article')
@@ -448,9 +683,101 @@ function Paper() {
         const fresh = event.paths.some(
           (p) =>
             /\.(md|markdown|mdown|mkd|html?)$/i.test(p) &&
+            !/(?:^|\/)\./.test(p) &&
             !library.current?.idx.names.has(normalized(p)),
         )
         if (event.refresh || fresh) await scan('update')
+        return
+      }
+      if (hasReviews) {
+        if (command === 'reviewRefresh') {
+          document.dispatchEvent(new Event('paper-review-refresh'))
+          return
+        }
+        if (command === 'reviewIssue') {
+          reviews.setAlertIssue(value)
+          if (reviewing) notify(value)
+          return
+        }
+        if (command === 'reviewOpen') {
+          enterReviews(true)
+          return
+        }
+        if (reviews.dialog || document.querySelector('dialog:modal')) return
+        switch (command) {
+          case 'reviewToggle':
+            if (reviewing) leaveReviews()
+            else enterReviews()
+            return
+          case 'reviewBack':
+            enterReviews()
+            return
+          case 'reviewExit':
+            leaveReviews()
+            return
+          case 'reviewAdd':
+            if (!reviewing) {
+              const action = document.querySelector<HTMLButtonElement>(
+                '.ink-tools .remember-selection',
+              )
+              if (action) {
+                action.click()
+                return
+              }
+            }
+            close()
+            addPrompt(reviewing ? '' : selectedPrompt())
+            return
+          case 'reviewReminder':
+            close()
+            reviews.setDialog({ kind: 'reminder' })
+            return
+          case 'reviewLinked': {
+            const path = visibleLink(book, reviews.current?.link)
+            if (!path) return
+            if (beforeReview.current) beforeReview.current.lookedUp = true
+            close()
+            reviews.openLinked()
+            follow({ path })
+            return
+          }
+          case 'reviewLookup': {
+            if (!reviews.current) return
+            if (beforeReview.current) beforeReview.current.lookedUp = true
+            close()
+            const path = visibleLink(book, reviews.current.link)
+            if (value && path && !isHTML(path)) {
+              reviews.openLinked()
+              follow({ path })
+              setFindText(value)
+              setMenu('find')
+              return
+            }
+            reviews.browse(value)
+            setHidden(false)
+            return
+          }
+        }
+        if (reviewing) {
+          if (
+            [
+              'back',
+              'forward',
+              'favorite',
+              'trust',
+              'reveal',
+              'typora',
+              'typesetting',
+              'navigate',
+            ].includes(command)
+          )
+            return
+          if (command === 'find' || command === 'searchText') command = 'search'
+        }
+      }
+      if (command === 'share' && window.paperSharing && !reviewing && data && page.path) {
+        close()
+        setSharing(data.id + '/' + page.path)
         return
       }
       if (command === 'find') {
@@ -468,6 +795,12 @@ function Paper() {
       close()
       const path = active.current.path
       switch (command) {
+        case 'copyDemo':
+          if (window.paperInlineDemos) {
+            const copied = await native('copy', { text: '\n' + demoTemplate.trimEnd() + '\n\n' })
+            notify(copied ? '已复制演示模板，可粘贴到 Typora 源代码模式' : '无法复制演示模板')
+          }
+          break
         case 'favorite':
           favorite(value || path)
           break
@@ -487,7 +820,10 @@ function Paper() {
           if (command === 'sidebar') {
             if (!narrow.matches) afterLayout.current = keepReadingPosition(true)
             setHidden((v) => !v)
-          } else changeLayout({ sidebarWidth: 0 })
+          } else if (layout.sidebarWidth) {
+            afterLayout.current = keepReadingPosition()
+            changeLayout({ sidebarWidth: 0 })
+          }
           break
         }
         case 'searchText':
@@ -539,6 +875,8 @@ function Paper() {
   function escape() {
     if (menu !== 'none') close()
     else if (narrow.matches && !hidden) setHidden(true)
+    else if (reviewing) leaveReviews()
+    else if (reviews.inspecting || reviews.mode === 'linked') enterReviews()
     else if (windows && fullScreen) void act('exitFullScreen')
   }
   useLayoutEffect(() => {
@@ -549,9 +887,16 @@ function Paper() {
       if (!(e.target as Element)?.closest('[data-popup]')) close()
     }
     const key = (e: KeyboardEvent) => {
-      if (e.isComposing || e.keyCode === 229 || document.querySelector('dialog[open]')) return
+      if (e.isComposing || e.keyCode === 229 || document.querySelector('dialog:modal')) return
       if (e.key === 'Escape') {
-        if (!e.defaultPrevented && !e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey)
+        if (
+          !e.defaultPrevented &&
+          !e.repeat &&
+          !e.altKey &&
+          !e.ctrlKey &&
+          !e.metaKey &&
+          !e.shiftKey
+        )
           escape()
         return
       }
@@ -576,7 +921,8 @@ function Paper() {
         ...(e.shiftKey ? { t: 'pinTitle' } : {}),
         b: 'sidebar',
         o: 'choose',
-        r: 'reload',
+        r: hasReviews && e.shiftKey ? 'reviewToggle' : 'reload',
+        ...(hasReviews && e.shiftKey ? { n: 'reviewAdd' } : {}),
         j: 'reveal',
         ',': 'typesetting',
         '[': 'back',
@@ -603,26 +949,33 @@ function Paper() {
     '--leading': style.height,
     '--bar': chrome.height + 'px',
     '--traffic': chrome.leading + 'px',
+    '--outline-width': layout.outlineWidth ? layout.outlineWidth + 'px' : undefined,
     '--sidebar': layout.sidebarWidth ? layout.sidebarWidth + 'px' : undefined,
     '--spacing': style.spacing + 'em',
     ...(style.size ? { '--size': style.size + 'px' } : {}),
   }
   return (
-    <div className={'app ' + theme} style={variables as CSSProperties}>
-      {!hidden && data && (
-        <button className="scrim" onClick={() => setHidden(true)} aria-label="关闭文件栏" />
+    <div
+      className={'app ' + theme}
+      data-annotations={supportsAnnotations || undefined}
+      style={variables as CSSProperties}
+    >
+      {!hidden && (data || hasReviews) && (
+        <button className="scrim" onClick={() => setHidden(true)} aria-label="关闭侧边栏" />
       )}
-      {vault && (
+      {(vault || hasReviews) && (
         <Sidebar
-          key={vault.data.id}
-          idx={vault.idx}
-          id={vault.data.id}
+          key={vault?.data.id || 'waiting'}
+          idx={vault?.idx || waitingIndex}
+          id={vault?.data.id || ''}
+          reviews={reviews}
           reading={reading}
           revision={searchRevision}
           active={page.path}
-          name={vault.data.name}
-          demo={vault.data.demo}
-          refreshing={refreshing}
+          name={vault?.data.name || '笔记库'}
+          expanded={expanded}
+          setExpanded={setExpanded}
+          refreshing={!!refresh}
           hide={hidden}
           resize={(sidebarWidth) => changeLayout({ sidebarWidth })}
           open={(path, match) => {
@@ -642,29 +995,35 @@ function Paper() {
         data-measure={style.measure}
         data-font={style.font}
         data-fixed={layout.fixedTitle}
-        data-inset={!data || hidden}
-        data-outline-space={reserved}
+        data-inset={(!data && !hasReviews) || hidden}
+        data-review={reviewing || undefined}
+        data-outline-space={docked}
       >
         <div className="reveal-strip" aria-hidden="true" />
-        <Toolbar
-          hidden={!data || hidden}
-          library={data?.name || '纸页'}
-          favorite={reading.favorites.includes(page.path)}
-          heading={outline[0]}
-          hasHeadings={!!outline.length}
-          fixed={layout.fixedTitle}
-          fullScreen={fullScreen}
-          barHeight={chrome.height}
-          docked={docked}
-          reserved={reserved}
-          page={page.path}
-          back={canGoBack}
-          forward={canGoForward}
-          act={act}
-          toggle={toggle}
-          menu={menu}
-          trusted={trusted}
-        />
+        {reviewing ? (
+          <ReviewBar reviews={reviews} hidden={hidden} act={act} />
+        ) : (
+          <Toolbar
+            returning={reviews.inspecting || reviews.mode === 'linked'}
+            hidden={(!data && !hasReviews) || hidden}
+            library={data?.name || '纸页'}
+            favorite={reading.favorites.includes(page.path)}
+            heading={outline[0]}
+            hasHeadings={hasPanel}
+            fixed={layout.fixedTitle}
+            fullScreen={fullScreen}
+            barHeight={chrome.height}
+            docked={docked}
+            pinned={pinned}
+            page={page.path}
+            back={canGoBack}
+            forward={canGoForward}
+            act={act}
+            toggle={toggle}
+            menu={menu}
+            trusted={trusted}
+          />
+        )}
         {menu === 'find' && (
           <FindPanel
             key={page.path + ':' + findText}
@@ -677,12 +1036,13 @@ function Paper() {
           <ReadingPanel
             key={'tools:' + page.path}
             menu={menu}
-            reserved={reserved}
+            pinned={pinned}
             stylePanel={<StylePanel style={style} update={update} close={close} />}
             outlinePanel={
-              outline.length > 0 && (
+              hasPanel && (
                 <Outline
                   items={outline}
+                  annotations={canAnnotate ? annotations : undefined}
                   close={close}
                   notify={notify}
                   docked={false}
@@ -695,13 +1055,16 @@ function Paper() {
         )}
         {page.path && data ? (
           <Reader
-            key={data.id + page.path}
+            key={studyRevision + ':' + data.id + page.path}
             id={data.id}
             root={data.root}
             page={page}
             trusted={trusted}
             setOutline={setOutline}
             version={version}
+            force={force}
+            onRead={onRead}
+            theme={theme}
             follow={follow}
             notify={notify}
             rememberScroll={rememberScroll}
@@ -710,8 +1073,10 @@ function Paper() {
               <Outline
                 key={page.path}
                 items={outline}
-                close={() => setFolded(true)}
+                annotations={canAnnotate ? annotations : undefined}
+                close={togglePinnedPanel}
                 notify={notify}
+                resize={(outlineWidth) => changeLayout({ outlineWidth })}
                 docked={docked}
                 canDock={room}
                 setDocked={dock}
@@ -721,8 +1086,45 @@ function Paper() {
         ) : data || failure ? (
           <NoNotes error={failure} choose={() => act('choose')} filters={() => toggle('filters')} />
         ) : null}
-        {busy && <div className="loading" aria-label="正在读取目录" />}
+        {busy && !refresh && !reviewing && <div className="loading" aria-label="正在读取目录" />}
+        {reviewing && <ReviewPane reviews={reviews} book={book} act={act} />}
       </main>
+      {canAnnotate && data && (
+        <Annotations
+          key={studyRevision + ':' + data.id + page.path}
+          id={data.id}
+          path={page.path}
+          paused={reviewing || !!reviews.dialog || !!sharing}
+          panel={setAnnotations}
+          notify={notify}
+          dismiss={close}
+          refresh={refreshNote}
+          remember={hasReviews ? addPrompt : undefined}
+        />
+      )}
+      {hasReviews && !reviewing && !reviews.dialog && (
+        <ReviewSelection add={addPrompt} dismiss={close} notify={notify} />
+      )}
+      {sharing && data && !reviewing && sharing === data.id + '/' + page.path && (
+        <SharePanel
+          source={{ id: data.id, path: page.path, root: data.root }}
+          close={() => setSharing('')}
+        />
+      )}
+      {reviews.dialog && (
+        <ReviewDialog
+          key={reviews.dialog.kind}
+          reviews={reviews}
+          book={book}
+          chooseLibrary={async () => {
+            try {
+              if (await native('choose')) await scan('change')
+            } catch (error) {
+              notify(message(error))
+            }
+          }}
+        />
+      )}
       {menu === 'filters' && data && (
         <FilterPanel
           initial={extraRule ? [...data.filters, extraRule] : data.filters}
@@ -757,6 +1159,15 @@ function Paper() {
           saved={reading.favorites.includes(ctx.item.path)}
           close={close}
           retarget={setCtx}
+          review={
+            hasReviews && book.key
+              ? (path) => {
+                  close()
+                  if (book.key && book.index.byPath.has(path))
+                    reviews.remember('', { library: book.key, path })
+                }
+              : undefined
+          }
           hideFolder={(name) => {
             setExtraRule(name)
             setMenu('filters')
@@ -764,12 +1175,31 @@ function Paper() {
           act={act}
         />
       )}
-      {notice && (
-        <div className="toast" role="status">
-          {notice}
+      {hasReviews && !progress && !notice && !reviewing && !reviews.dialog && (
+        <ReviewReadingFeedback reviews={reviews} />
+      )}
+      {(progress || notice) && !reviews.dialog && (
+        <div
+          className="toast"
+          role="status"
+          data-progress={!!progress || undefined}
+          data-review={reviewing || undefined}
+        >
+          {progress || notice}
         </div>
       )}
     </div>
   )
+}
+// An occluded WKWebView may defer the first animation frame indefinitely.
+// Never restore a window in the middle of an old theme or panel transition.
+if (!windows) {
+  function visibility() {
+    document.documentElement.toggleAttribute('data-paused', document.hidden)
+    if (document.hidden)
+      for (const effect of document.getAnimations()) if (effect.id === 'align-page') effect.cancel()
+  }
+  document.addEventListener('visibilitychange', visibility)
+  visibility()
 }
 createRoot(document.getElementById('root')!).render(<Paper />)

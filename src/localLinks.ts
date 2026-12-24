@@ -4,11 +4,28 @@ export const imageExtension = /\.(?:apng|avif|bmp|gif|heic|heif|ico|jpe?g|png|sv
 const noteExtension = /\.(?:md|markdown|mdown|mkd|html?)$/i
 const remote = /^(?:[a-z][a-z\d+.-]+:|\/\/)/i
 
+// Only read this one scalar. Do not interpret aliases, tags or complex YAML.
+// Typora treats /x as relative to the configured local root, and leaves ./x alone.
+export function typoraRoot(front = '') {
+  const raw = /^typora-root-url[ \t]*:[ \t]*(.+)$/im.exec(front)?.[1]?.trim()
+  if (!raw) return ''
+  const quoted = /^(['"])(.*?)\1(?:\s+#.*)?$/.exec(raw)
+  let base = (quoted?.[2] ?? raw.replace(/\s+#.*$/, '')).trim().replaceAll('\\', '/')
+  if (/^file:\/\/\/[^/]/i.test(base)) base = base.slice(7)
+  if (/^\/[a-z]:\//i.test(base)) base = base.slice(1)
+  if (/^[a-z]:\//i.test(base)) return base
+  return /^(?:[a-z][a-z\d+.-]*:|\/\/|[!&*|>])/i.test(base) ? '' : base
+}
+
 // A literal # can be part of a local filename. Keep real SVG fragments,
 // version queries and already encoded characters intact.
-export function localImageSource(src: string) {
+export function localImageSource(src: string, root = '') {
   if (remote.test(src)) return src
-  const path = src.replace(/\\|%5c/gi, '/')
+  let path = src.replace(/\\|%5c/gi, '/')
+  if (root && /^\/(?!\/)/.test(path))
+    path =
+      root.replaceAll('\\', '/').replace(/\/+$/, '').replaceAll('#', '%23').replaceAll('?', '%3F') +
+      path
   const first = path.indexOf('#')
   if (first < 0) return path
   const name = path.split('?', 1)[0]

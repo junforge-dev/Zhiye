@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type KeyboardEvent, type MouseEvent } from 'react'
-import { EyeOff, FolderSearch, ExternalLink, Star } from 'lucide-react'
+import { EyeOff, FolderSearch, ExternalLink, Star, ListPlus } from 'lucide-react'
 import { isHTML, type FileEntry, type Index } from './model'
 import { revealLabel, windows } from './platform'
 
@@ -11,12 +11,14 @@ export function FileMenu({
   saved,
   close,
   retarget,
+  review,
   hideFolder,
   act,
 }: {
   target: FileTarget
   index: Index
   saved: boolean
+  review?: (path: string) => void
   close: () => void
   retarget: (target: FileTarget) => void
   hideFolder: (name: string) => void
@@ -105,6 +107,16 @@ export function FileMenu({
               <Star />
               {saved ? '取消收藏' : '加入收藏'}
             </button>
+            {review && (
+              <button
+                role="menuitem"
+                className="review-from-file"
+                onClick={() => review(item.path)}
+              >
+                <ListPlus />
+                添加到复习…
+              </button>
+            )}
             {!isHTML(item.path) && (
               <button role="menuitem" onClick={() => act('typora', item.path)}>
                 <ExternalLink />用 Typora 打开

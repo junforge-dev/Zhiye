@@ -119,7 +119,7 @@ internal sealed class Resources
         try
         {
             if (e.Request.Method != "GET") { e.Response = Missing(); return; }
-            if (raw == Index || raw == App + "paper.css" || raw == App + "paper.js")
+            if (raw == Index || raw == App + "paper.css" || raw == App + "paper.js" || raw == App + "diagrams.js")
             {
                 string name = raw.Substring(App.Length);
                 e.Response = Reply(Embedded(name), Mime[Path.GetExtension(name)]);
