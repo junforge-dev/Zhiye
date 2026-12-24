@@ -7,7 +7,6 @@ import { localImageSource } from './localLinks'
 export type Source = { id: string; path: string; root: string }
 export type Snapshot = {
   rich?: () => Promise<string>
-  attachments: number
   demos: number
   ticket: string
   html: string
@@ -99,7 +98,6 @@ export async function snapshot({ id, path, root }: Source): Promise<Snapshot> {
     .map((c, i) => (typeof c === 'string' ? c : `<span ${slot}="${i}"></span>`))
     .join('')
   const demos = new Map<Text, { title: string; body: string; attachment?: string }>()
-  let attachments = 0
   function literal(kind: 'math' | 'math-block' | 'mermaid' | 'html' | 'demo', body: string) {
     const name = kind === 'math' ? 'span' : kind === 'math-block' ? 'div' : 'pre'
     const el = input.content.ownerDocument.createElement(name)
@@ -168,7 +166,6 @@ export async function snapshot({ id, path, root }: Source): Promise<Snapshot> {
         // Do not use a local filename as a public caption.
         const title =
           c.attachment && /\.html?$/i.test(c.title) ? '' : text(c.title).trim().slice(0, 100)
-        if (c.attachment) attachments++
         demos.set(anchor, { title, body: cleanSource(c.source), attachment: c.attachment })
       }
       return
@@ -292,7 +289,7 @@ export async function snapshot({ id, path, root }: Source): Promise<Snapshot> {
       rich = async () => html
     } else if (demos.size) {
       // Resolve only parser-recognized iframe attachments, only after the user
-      // explicitly enables interaction and publishes. Never follow links in them.
+      // presses the publish button. Never follow links in their contents.
       rich = async () => {
         const mounted: [HTMLElement, Text][] = []
         let total = 0
@@ -339,7 +336,6 @@ export async function snapshot({ id, path, root }: Source): Promise<Snapshot> {
       html,
       rich,
       demos: demos.size,
-      attachments,
       title,
       count: items.filter(Boolean).length,
       missing,

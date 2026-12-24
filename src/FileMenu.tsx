@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type KeyboardEvent, type MouseEvent } from 'react'
-import { EyeOff, FolderSearch, ExternalLink, Star, ListPlus } from 'lucide-react'
+import { EyeOff, Copy, FolderSearch, ExternalLink, Star, ListPlus } from 'lucide-react'
 import { isHTML, type FileEntry, type Index } from './model'
 import { revealLabel, windows } from './platform'
 
@@ -122,6 +122,10 @@ export function FileMenu({
                 <ExternalLink />用 Typora 打开
               </button>
             )}
+            <button role="menuitem" onClick={() => act('copyPath', item.path)}>
+              <Copy />
+              复制文件路径
+            </button>
             <button role="menuitem" onClick={() => act('reveal', item.path)}>
               <FolderSearch />
               {revealLabel}

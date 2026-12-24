@@ -795,6 +795,14 @@ function Paper() {
       close()
       const path = active.current.path
       switch (command) {
+        case 'copyPath': {
+          const vault = library.current
+          if (!vault?.idx.byPath.has(value)) break
+          const full = vault.data.root.replace(/\/$/, '') + '/' + value
+          const copied = await native('copy', { text: windows ? full.replaceAll('/', '\\') : full })
+          notify(copied ? '已复制文件路径' : '无法复制文件路径')
+          break
+        }
         case 'copyDemo':
           if (window.paperInlineDemos) {
             const copied = await native('copy', { text: '\n' + demoTemplate.trimEnd() + '\n\n' })

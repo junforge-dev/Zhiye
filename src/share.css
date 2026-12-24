@@ -39,9 +39,7 @@
 .pub-footer,
 .pub-actions,
 .pub-link > div,
-.pub-scope > div,
 .pub-entries > div,
-.pub-status,
 .pub-remove {
   display: flex;
   align-items: center;
@@ -152,36 +150,14 @@
   color: var(--muted);
   font-size: 0.84rem;
 }
-.pub-scope > div,
 .pub-footer,
 .pub-entries > div {
   justify-content: space-between;
-}
-.pub-scope button {
-  flex: none;
-  color: var(--muted);
-  font-size: inherit;
-  padding-inline: 0.42rem;
-  margin-right: -0.42rem;
-}
-.pub-scope button .lucide {
-  width: 0.94rem;
-  height: 0.94rem;
 }
 .pub-scope + .pub-footer {
   margin-top: 0.73rem;
   padding-top: 0.98rem;
   border-top: 1px solid var(--line);
-}
-@keyframes pub-reload {
-  to {
-    transform: rotate(360deg);
-  }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .pub-scope [aria-busy='true'] svg {
-    animation: pub-reload 0.9s linear infinite;
-  }
 }
 .pub-scope p {
   margin-top: 0.28rem;
@@ -246,17 +222,34 @@
 .pub button:disabled {
   opacity: 0.53;
 }
-.pub .pub-primary[aria-busy="true"] {
+.pub:focus {
+  outline: none;
+}
+.pub[aria-busy='true'] :is(button, input):disabled {
   opacity: 1;
   cursor: progress;
 }
-.pub-status {
-  font-size: 0.87rem;
-  margin-top: 0.8rem;
-  justify-content: center;
+.pub .pub-status {
+  min-width: 0;
+  text-align: right;
+  color: var(--muted);
+  font-size: 0.84rem;
+  margin-inline: 0.42rem;
+  white-space: nowrap;
 }
-.pub-status .lucide {
-  color: var(--accent);
+.pub .pub-error {
+  margin-top: 0.7rem;
+  color: var(--warn);
+}
+.pub-top strong,
+.pub-top button {
+  flex: none;
+}
+.pub-scope > span {
+  display: block;
+}
+.pub-footer .pub-primary {
+  padding-inline: 1rem;
 }
 .pub-entries > div {
   padding: 0.83rem 0;
@@ -294,32 +287,4 @@
   background: white;
   border-radius: 0.9rem;
   image-rendering: pixelated;
-}
-.pub-choice {
-  margin-top: 1.1rem;
-  border-top: 1px solid var(--line);
-  padding-top: 1rem;
-}
-.pub-choice label {
-  display: flex;
-  gap: 0.55rem;
-  align-items: center;
-  cursor: pointer;
-  font-weight: 560;
-}
-.pub-interactive {
-  accent-color: var(--accent);
-  width: 1.1rem;
-  height: 1.1rem;
-}
-.pub-choice small {
-  font-weight: 400;
-  color: var(--muted);
-  margin-left: auto;
-}
-.pub-choice label + p {
-  margin: 0.33rem 0 0 1.65rem;
-}
-.pub-choice .pub-alert {
-  color: var(--warn);
 }

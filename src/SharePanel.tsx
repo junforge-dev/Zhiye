@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   ArrowLeft,
-  Check,
   ChevronRight,
   Copy,
   ExternalLink,
@@ -9,7 +8,6 @@ import {
   Link2,
   LockKeyhole,
   QrCode,
-  RefreshCw,
   Settings2,
   Trash2,
   X,
@@ -43,9 +41,8 @@ export function SharePanel({ source, close }: { source: Source; close: () => voi
   const [remove, setRemove] = useState(false)
   const [days, setDays] = useState(7)
   const [page, setPage] = useState<Snapshot>()
-  const [interactive, setInteractive] = useState(false)
-  const hasContent = interactive ? !!page?.rich : !!page?.html
-  const standalone = interactive && isHTML(path)
+  const interactive = !!page?.rich
+  const standalone = isHTML(path)
   const [link, setLink] = useState<Entry>()
   const [entries, setEntries] = useState<Entry[]>([])
   const [target, setTarget] = useState<Entry>()
@@ -56,8 +53,7 @@ export function SharePanel({ source, close }: { source: Source; close: () => voi
   const [problem, setProblem] = useState('')
   const [notice, setNotice] = useState('')
   const [ready, setReady] = useState(false)
-  const [refreshing, setRefreshing] = useState(false)
-  const [revision, reload] = useState(0)
+  const [prepared, setPrepared] = useState(false)
   const call = <T,>(op: string, fields: Record<string, unknown> = {}) =>
     native<T>('share', { id, path, base, op, ...fields })
   function go(next: Mode) {
@@ -94,49 +90,41 @@ export function SharePanel({ source, close }: { source: Source; close: () => voi
     restoreLink(link)
     return link
   }
+  // Mount the modal once, after both sources have settled. The title, existing
+  // link and attachment summary are already present on its first visible frame.
   useEffect(() => {
-    const el = dialog.current!
-    el.showModal()
-    void info()
+    let stopped = false
+    let ticket = ''
+    const release = () => void call('release', { ticket }).catch(() => {})
+    const config = info()
       .then(() => setReady(true))
       .catch(() => setError('无法读取分享配置，请重新打开笔记。'))
-    return () => el.close()
-  }, [])
-  useEffect(() => {
-    let stopped = false,
-      ticket = ''
-    const release = () => void call('release', { ticket }).catch(() => {})
-    // Keep the form mounted until the replacement snapshot is complete.
-    void snapshot(source)
+    const content = snapshot(source)
       .then((next) => {
         ticket = next.ticket
-        if (stopped) {
-          release()
-          return
-        }
-        setProblem('')
-        if (!next.rich) setInteractive(false)
+        if (stopped) return release()
         setPage(next)
         setTitle((existing) => existing || next.title)
       })
       .catch((err) => {
-        if (!stopped)
-          setProblem(err instanceof Error ? err.message : '无法准备这一篇，请检查笔记文件。')
+        if (!stopped) setProblem(err instanceof Error ? err.message : '无法读取笔记。')
       })
-      .finally(() => {
-        if (!stopped) setRefreshing(false)
-      })
+    void Promise.all([config, content]).then(() => {
+      if (!stopped) setPrepared(true)
+    })
     return () => {
       stopped = true
       if (ticket) release()
     }
-  }, [revision])
-
-  function refresh() {
-    if (busy || refreshing) return
-    setRefreshing(true)
-    reload((x) => x + 1)
-  }
+  }, [])
+  useLayoutEffect(() => {
+    if (!prepared) return
+    const el = dialog.current!
+    el.autofocus = true
+    el.showModal()
+    el.focus({ preventScroll: true })
+    return () => el.close()
+  }, [prepared])
 
   const settings = () => {
     setAddress(base)
@@ -149,7 +137,6 @@ export function SharePanel({ source, close }: { source: Source; close: () => voi
         token: clear ? '' : token,
         clear,
       })
-      setInteractive(false)
       const saved = await info()
       setTitle(saved?.title || page?.title || '')
       setEntries([])
@@ -165,11 +152,11 @@ export function SharePanel({ source, close }: { source: Source; close: () => voi
     })
   }
   function publish() {
-    if (refreshing || problem || !page || !hasContent) return
+    if (problem || !page) return
     void run(link ? '正在更新' : '正在创建', async () => {
       if (scrub(title) !== title) throw new Error('标题中含有本地路径，请修改。')
       if (interactive && page.demos > 24) throw new Error('一篇最多分享 24 段交互演示。')
-      const html = interactive && page.rich ? await page.rich() : page.html
+      const html = page.rich ? await page.rich() : page.html
       if (new TextEncoder().encode(html).length > 4194304)
         throw new Error('分享正文超过 4 MB，请精简后再分享。')
       const item = await call<Entry>(link ? 'update' : 'create', {
@@ -252,11 +239,13 @@ export function SharePanel({ source, close }: { source: Source; close: () => voi
     revoke: '撤销分享',
     qr: '扫码阅读',
   }[mode]
+  if (!prepared) return null
   return (
     <dialog
       ref={dialog}
       data-popup
       className="pub"
+      aria-busy={!!busy}
       aria-label={heading}
       onCancel={(e) => {
         e.preventDefault()
@@ -277,12 +266,9 @@ export function SharePanel({ source, close }: { source: Source; close: () => voi
           </button>
         )}
         <strong>{heading}</strong>
-        <span className="stretch" />
-        {mode === 'list' && (
-          <button title="刷新列表" aria-label="刷新列表" disabled={!!busy} onClick={list}>
-            <RefreshCw />
-          </button>
-        )}
+        <span role="status" className="stretch pub-status truncate" title={busy || notice}>
+          {busy || notice}
+        </span>
         {mode === 'note' && (
           <button
             aria-label="分享设置"
@@ -367,78 +353,20 @@ export function SharePanel({ source, close }: { source: Source; close: () => voi
               更新时移除原密码
             </label>
           )}
-          {page?.rich && (
-            <div className="pub-choice">
-              <label>
-                <input
-                  type="checkbox"
-                  className="pub-interactive"
-                  checked={interactive}
-                  disabled={!!busy}
-                  onChange={(e) => {
-                    setInteractive(e.target.checked)
-                    setNotice('')
-                    setError('')
-                  }}
-                />
-                {isHTML(path) ? '保留网页交互' : '包含 HTML 交互演示'}
-                <small>{isHTML(path) ? '独立 HTML' : page.demos + ' 个'}</small>
-              </label>
-              {interactive ? (
-                <p className="pub-alert">
-                  {page.attachments
-                    ? '将一同发布 ' + page.attachments + ' 个 HTML 附件，请确认内容可公开。'
-                    : '将发送' + (standalone ? '整页' : '演示') + '内容，可能包含隐藏数据。'}
-                </p>
-              ) : (
-                <p>
-                  {!page.html
-                    ? '勾选后才能发布。'
-                    : link
-                      ? '未勾选，更新后仅保留静态内容。'
-                      : '未勾选，仅分享静态内容。'}
-                </p>
-              )}
-            </div>
-          )}
           <div className="pub-scope">
-            <div>
-              <span className="truncate" title={base}>
-                {!page
-                  ? problem
-                    ? '未能读取本篇'
-                    : '正在读取…'
-                  : [
-                      !standalone && page.count ? page.count + ' 张图片' : '',
-                      base.replace(/^https?:\/\//, ''),
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-              </span>
-              <button
-                title="重新读取本地文件"
-                aria-label="重新读取本地文件"
-                aria-busy={refreshing}
-                aria-disabled={refreshing}
-                disabled={!!busy || (!page && !problem)}
-                onClick={refresh}
-              >
-                <RefreshCw />
-                重读
-              </button>
-            </div>
+            <span className="truncate" title={base}>
+              {[
+                !standalone && page?.count ? page.count + ' 张图片' : '',
+                base.replace(/^https?:\/\//, ''),
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </span>
             {problem && (
               <p className="pub-alert" role="alert">
-                {problem} 请重新读取。
+                {problem}
               </p>
             )}
-            {!problem && !standalone && !!page?.missing && (
-              <p className="pub-alert">
-                有 {page.missing} 处图片未包含，请检查文件位置、格式或大小（单张限 8 MB）。
-              </p>
-            )}
-            {page?.redacted && <p>已隐藏本地路径。</p>}
-            {!standalone && page?.removed && <p>已略去不支持的内容。</p>}
           </div>
           <div className="pub-footer">
             <button className="pub-list" disabled={!!busy || !ready} onClick={list}>
@@ -447,11 +375,11 @@ export function SharePanel({ source, close }: { source: Source; close: () => voi
             </button>
             <button
               className="pub-primary"
-              aria-busy={refreshing}
-              disabled={!!busy || !ready || refreshing || !!problem || !hasContent || !title.trim()}
+              disabled={!!busy || !ready || !!problem || !page || !title.trim()}
               onClick={publish}
             >
               {link ? '更新原链接' : '创建链接'}
+              {interactive && (standalone ? ' · 交互网页' : ' · 含 ' + page.demos + ' 个动画')}
             </button>
           </div>
         </>
@@ -552,7 +480,6 @@ export function SharePanel({ source, close }: { source: Source; close: () => voi
                   await call('delete', { shareId: target.id })
                   if (target.id === link?.id) {
                     restoreLink(undefined)
-                    setInteractive(false)
                   }
                   setEntries(entries.filter((x) => x.id !== target.id))
                   go(back)
@@ -565,15 +492,10 @@ export function SharePanel({ source, close }: { source: Source; close: () => voi
           </div>
         </>
       )}
-      {(busy || notice || error) && (
-        <div className={'pub-status' + (error ? ' pub-alert' : '')} role="status">
-          {error || busy || (
-            <>
-              <Check />
-              {notice}
-            </>
-          )}
-        </div>
+      {error && (
+        <p className="pub-error pub-alert" role="alert">
+          {error}
+        </p>
       )}
     </dialog>
   )

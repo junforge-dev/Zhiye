@@ -152,29 +152,41 @@
         }
         try body.write(to: note, atomically: true, encoding: .utf8)
         try await file("波形与延迟.md")
+        try await js("""
+          window.contextRow = Array.from(document.querySelectorAll('.tree-row')).find(x=>x.textContent==='网页收藏.html')
+          const bounds = contextRow.getBoundingClientRect()
+          contextRow.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,button:2,
+            clientX:bounds.left+bounds.width/2,clientY:bounds.top+bounds.height/2}))
+          """)
+        try await expect("!!document.querySelector('.context [role=menuitem]')", "sidebar file menu", wait: 30)
+        try await capture("file-menu")
+        try await js("""
+          Array.from(document.querySelectorAll('.context [role=menuitem]')).find(x=>x.innerText.includes('复制文件路径')).click()
+          """)
+        try await pause()
+        try check(validationBoard.string(forType: .string) == testRoot.appendingPathComponent("技术手记/网页收藏.html").path, "copied the clicked file's absolute path")
+        try await expect("document.querySelector('article[data-ready]')?.dataset.page==='波形与延迟.md'", "active document unchanged")
+        try await js("""
+          window.sizes = new Set()
+          window.probeShare = new MutationObserver(() => {
+            const box = document.querySelector('.pub[open]')
+            if (box) sizes.add(box.offsetHeight)
+          })
+          probeShare.observe(document.body, {subtree:true, childList:true,attributes:true})
+          """)
         try await click(".share-note")
         try await expect("!!document.querySelector('.pub-primary:not(:disabled)')", "snapshot ready", wait: 60)
-        try await click(".pub-days button:nth-child(3)")
-        try await js("""
-          window.shareBox = document.querySelector('.pub')
-          window.originalInput = shareBox.querySelector('.pub-title input')
-          window.originalHeight = shareBox.offsetHeight
-          window.resized = false
-          window.watcher = new ResizeObserver(() => { if (shareBox.offsetHeight !== originalHeight) resized = true })
-          watcher.observe(shareBox)
-          """)
-        for _ in 1...3 {
-          try await click("[aria-label=重新读取本地文件]")
-          try await expect("!!document.querySelector('.pub-primary:not(:disabled)')", "reload completed", wait: 60)
-          try await pause(100)
+        try await expect("document.activeElement === document.querySelector('dialog.pub')", "initial focus on dialog, not close")
+        try await js("window.shareBox = document.querySelector('.pub'); window.originalInput = shareBox.querySelector('.pub-title input')")
+        for i in [1, 4, 3] {
+          try await click(".pub-days button:nth-child(\(i))")
         }
-        output("Reload: " + String(describing: try await web.evaluateJavaScript(
-          "JSON.stringify([shareBox.querySelector('.pub-scope').innerText, resized, originalInput.isConnected])")))
-        try await capture("share-reload")
-        try await expect("originalInput.isConnected && !resized && shareBox.open", "stable dialog across three reloads")
+        try await js("probeShare.disconnect()")
+        try await expect("originalInput.isConnected && sizes.size === 1 && shareBox.open", "one visible height from opening through expiry changes")
         try await expect("shareBox.querySelector('.pub-days button:nth-child(3)').ariaPressed==='true'", "expiry preserved")
         try await expect("shareBox.innerText.includes('3 张图片') && !shareBox.querySelector('.pub-alert')", "all three SVG files accepted")
-        try await expect("!shareBox.innerText.includes('预览') && !window.executedSVG", "no preview or active SVG")
+        try await expect("!/预览|重读|略去|未包含/.test(shareBox.innerText) && !window.executedSVG", "no preview, reread or omission controls")
+        try await capture("share-simple")
         try await click("[aria-label=关闭分享]")
         return
       }
