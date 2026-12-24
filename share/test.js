@@ -49,6 +49,48 @@ test('sharing lifecycle', async (t) => {
         assert.equal((await api('POST', '', { ...draft, ...change })).status, 400)
     },
   )
+  await t.test(
+    'static vector assets preserve labels, drop active content and follow access rules',
+    async () => {
+      const vector = (s) => ({
+        title: '图',
+        html: '<img src="assets/chart.svg">',
+        assets: [{ name: 'chart.svg', data: Buffer.from(s).toString('base64') }],
+      })
+      for (const bad of [
+        '<html><p>test</p></html>',
+        '<svg><path></svg>',
+        '<!DOCTYPE svg><svg><path/></svg>',
+        '<svg><script>invalid</script></svg>',
+      ]) {
+        assert.equal((await api('POST', '', vector(bad))).status, 400)
+      }
+      const pic = vector(`<svg viewBox="0 0 760 315" onload="bad()">
+      <!--private--><script>secret()</script><style>@import 'bad'</style>
+      <foreignObject><p>private</p></foreignObject><image href="https://example.com"/>
+      <path d="M0 0L10 10" stroke="url(https://example.com)"/>
+      <text x="37" y="21" style="fill:#fed;stroke:url(https://example.com)">时间 &amp; 波形</text>
+      <use href="#point"/><circle id="point" r="3"/>
+    </svg>`)
+      const created = await api('POST', '', pic)
+      assert.equal(created.status, 201)
+      const row = await created.json()
+      const path = '/s/' + row.id + '/assets/chart.svg'
+      const asset = await get(path)
+      assert.equal(asset.status, 200)
+      assert.match(asset.headers.get('content-type'), /^image\/svg\+xml/)
+      assert.match(asset.headers.get('content-security-policy'), /sandbox; default-src 'none'/)
+      const data = await asset.text()
+      assert.match(data, /viewBox="0 0 760 315"/)
+      assert.match(data, /时间 &amp; 波形/)
+      assert.match(data, /href="#point"/)
+      assert.doesNotMatch(data, /script|onload|example|private|secret|bad|foreignObject/)
+      assert.equal((await api('PUT', row.id, { ...pic, password: 'pass' })).status, 200)
+      assert.equal((await get(path)).status, 403)
+      await api('DELETE', row.id)
+      assert.equal((await get(path)).status, 404)
+    },
+  )
   await t.test('create, sanitize, escape and list metadata', async () => {
     const r = await api('POST', '', {
       ...draft,
@@ -84,7 +126,11 @@ test('sharing lifecycle', async (t) => {
     assert.doesNotMatch(await r.text(), /只公开这一篇/)
     assert.equal((await get(url + 'assets/1.png')).status, 403)
     const unlock = (password) =>
-      get(url + 'unlock', { method: 'POST', redirect: 'manual', body: new URLSearchParams({ password }) })
+      get(url + 'unlock', {
+        method: 'POST',
+        redirect: 'manual',
+        body: new URLSearchParams({ password }),
+      })
     assert.equal((await unlock('wrong')).status, 403)
     const ok = await unlock(pass)
     assert.equal(ok.status, 303)

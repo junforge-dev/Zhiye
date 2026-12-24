@@ -5,8 +5,8 @@ cd "$(dirname "$0")/.."
 target="${1:?Usage: deploy/release.sh ssh-host}"
 ssh_opts=(-o StrictHostKeyChecking=yes)
 if [[ -n "${SSH_CONTROL_PATH:-}" ]]; then ssh_opts+=(-S "$SSH_CONTROL_PATH"); fi
-[[ "$target" != -* && -z "$(git status --porcelain -- . ../src/diagram.worker.js ../src/article.css ../src/demo-frame.js ../src/diagrams.ts ../src/diagrams.css ../src/diagramSyntax.ts ../src/demo.css ../src/readingTheme.css ../package-lock.json)" ]] || { echo "需要明确的 SSH 目标和干净的工作区"; exit 1; }
-release=$(git log -1 --format=%h --abbrev=12 -- . ../src/diagram.worker.js ../src/article.css ../src/demo-frame.js ../src/diagrams.ts ../src/diagrams.css ../src/diagramSyntax.ts ../src/demo.css ../src/readingTheme.css ../package-lock.json)
+[[ "$target" != -* && -z "$(git status --porcelain -- . ../src/shareVector.mts ../src/diagram.worker.js ../src/article.css ../src/demo-frame.js ../src/diagrams.ts ../src/diagrams.css ../src/diagramSyntax.ts ../src/demo.css ../src/readingTheme.css ../package-lock.json)" ]] || { echo "需要明确的 SSH 目标和干净的工作区"; exit 1; }
+release=$(git log -1 --format=%h --abbrev=12 -- . ../src/shareVector.mts ../src/diagram.worker.js ../src/article.css ../src/demo-frame.js ../src/diagrams.ts ../src/diagrams.css ../src/diagramSyntax.ts ../src/demo.css ../src/readingTheme.css ../package-lock.json)
 npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 npm run build
 npm test
@@ -15,6 +15,7 @@ trap 'rm -f "$archive"' EXIT
 python3 - "$archive" <<'PY'
 import sys,tarfile
 with tarfile.open(sys.argv[1],'w:gz') as f:
+    f.add('../src/shareVector.mts', arcname='shareVector.mts')
     for p in ('package.json','package-lock.json','server.js','frame.js','build-reader.js','web-engine.mjs','test.js','view.js','public','node_modules','deploy','preview.js','sample.js'):
         f.add(p)
 PY

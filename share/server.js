@@ -7,19 +7,25 @@ const { randomBytes, timingSafeEqual, scrypt, createHash, createHmac } = require
 const { promisify } = require('node:util')
 const fs = require('node:fs'),
   path = require('node:path')
+const { shareVector } = require(
+  fs.existsSync(path.join(__dirname, 'shareVector.mts'))
+    ? './shareVector.mts'
+    : '../src/shareVector.mts',
+)
 const view = require('./view')
 const frame = require('./frame')
 const rand = (n = 16) => randomBytes(n).toString('base64url')
 const sum = (s) => createHash('sha256').update(s).digest()
 const equal = (a, b) => timingSafeEqual(sum(a), sum(b))
 const derive = async (s, salt) =>
-  (await promisify(scrypt)(s, salt, 32, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 })).toString(
-    'hex',
-  )
+  (
+    await promisify(scrypt)(s, salt, 32, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 })
+  ).toString('hex')
 function check(ok, message, status = 400) {
   if (!ok) throw Object.assign(Error(message), { status, publicMessage: message })
 }
 const types = {
+  svg: 'image/svg+xml',
   png: 'image/png',
   jpg: 'image/jpeg',
   jpeg: 'image/jpeg',
@@ -32,12 +38,12 @@ function unpack(assets = []) {
   for (const a of assets) {
     check(
       typeof a?.name === 'string' &&
-        /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,126}\.(png|jpe?g|gif|webp)$/i.test(a.name) &&
+        /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,126}\.(png|jpe?g|gif|webp|svg)$/i.test(a.name) &&
         !files.has(a.name),
       '图片名称无效或重复',
     )
     check(typeof a.data === 'string' && a.data.length <= 11184812, '图片过大')
-    const b = Buffer.from(a.data, 'base64')
+    let b = Buffer.from(a.data, 'base64')
     const mime = types[a.name.split('.').pop().toLowerCase()]
     const magic = b.subarray(0, 12).toString('hex')
     check(
@@ -45,6 +51,7 @@ function unpack(assets = []) {
         b.length <= 8388608 &&
         b.toString('base64') === a.data &&
         {
+          'image/svg+xml': true,
           'image/png': magic.startsWith('89504e470d0a1a0a'),
           'image/jpeg': magic.startsWith('ffd8ff'),
           'image/gif': /^47494638(37|39)61/.test(magic),
@@ -52,6 +59,14 @@ function unpack(assets = []) {
         }[mime],
       '图片格式不匹配或超过 8 MiB',
     )
+    if (mime === 'image/svg+xml') {
+      try {
+        b = Buffer.from(shareVector(new TextDecoder('utf-8', { fatal: true }).decode(b)))
+      } catch {
+        check(false, 'SVG 图片无效或不支持')
+      }
+      check(b.length <= 8388608, 'SVG 图片超过 8 MiB')
+    }
     files.set(a.name, { b, mime })
   }
   return files
@@ -112,7 +127,10 @@ function prepare(body, files) {
       },
       a: (tagName, a) =>
         /^https?:\/\//i.test(a.href || '')
-          ? { tagName, attribs: { href: a.href, rel: 'noopener noreferrer nofollow', target: '_blank' } }
+          ? {
+              tagName,
+              attribs: { href: a.href, rel: 'noopener noreferrer nofollow', target: '_blank' },
+            }
           : { tagName: 'span', attribs: {} },
       img: (tagName, a) => {
         const name = a.src?.startsWith('assets/') ? a.src.slice(7) : ''
@@ -208,7 +226,9 @@ function start({ base, token, dbPath, port }) {
     purge()
     res.json({
       shares: db
-        .prepare('SELECT id,title,createdAt,updatedAt,expiresAt,hash FROM shares ORDER BY updatedAt DESC')
+        .prepare(
+          'SELECT id,title,createdAt,updatedAt,expiresAt,hash FROM shares ORDER BY updatedAt DESC',
+        )
         .all()
         .map(dto),
     })
@@ -272,12 +292,19 @@ function start({ base, token, dbPath, port }) {
   app.use('/zhiye-ui/reader', (req, res, next) => {
     res.set('Cache-Control', 'public, max-age=3600')
     if (req.path === '/mermaid-worker.js')
-      res.set('Content-Security-Policy', "default-src 'none'; connect-src 'none'; script-src 'none'")
+      res.set(
+        'Content-Security-Policy',
+        "default-src 'none'; connect-src 'none'; script-src 'none'",
+      )
     next()
   })
   app.use(
     '/zhiye-ui',
-    express.static(path.join(__dirname, 'public'), { index: false, cacheControl: false, etag: false }),
+    express.static(path.join(__dirname, 'public'), {
+      index: false,
+      cacheControl: false,
+      etag: false,
+    }),
   )
   app.get('/robots.txt', (req, res) => res.type('txt').send('User-agent: *\nDisallow: /\n'))
   app.get('/healthz', (req, res) => res.json({ ok: true }))
@@ -306,7 +333,11 @@ function start({ base, token, dbPath, port }) {
       check(!req.get('origin') || req.get('origin') === base, '请求来源无效', 403)
       const pass = req.body?.password
       if (!row.hash) return res.redirect(303, '/s/' + row.id + '/')
-      if (typeof pass !== 'string' || pass.length > 128 || !equal(await derive(pass, row.salt), row.hash))
+      if (
+        typeof pass !== 'string' ||
+        pass.length > 128 ||
+        !equal(await derive(pass, row.salt), row.hash)
+      )
         return res.set('Referrer-Policy', 'strict-origin').status(403).send(view.locked(true))
       const until = Date.now() + 3600000
       res.cookie('zy_session', until + '.' + session(row, until), {
@@ -333,6 +364,12 @@ function start({ base, token, dbPath, port }) {
       .prepare('SELECT mime,data FROM assets WHERE id=? AND name=?')
       .get(row.id, req.params.name)
     if (!file) return res.sendStatus(404)
+    if (file.mime === 'image/svg+xml') {
+      res.set(
+        'Content-Security-Policy',
+        "sandbox; default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      )
+    }
     res.type(file.mime).send(Buffer.from(file.data))
   })
   app.get('/s/:id', load, (req, res) => {
