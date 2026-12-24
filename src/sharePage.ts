@@ -1,9 +1,14 @@
+import { diagramSource } from './diagramSyntax'
 import Renderer from './render.worker?worker&inline'
 import { isHTML, localLink, native, type RenderResult } from './model'
 import { localImageSource } from './localLinks'
 
 export type Source = { id: string; path: string; root: string }
 export type Snapshot = {
+  rich?: { html: string; preview: string }
+  demos: number
+  formulas: number
+  charts: number
   ticket: string
   html: string
   preview: string
@@ -88,13 +93,31 @@ export async function snapshot({ id, path, root }: Source): Promise<Snapshot> {
   let removed = false,
     redacted = false
   const input = document.createElement('template')
+  // Only parser-generated slots can carry executable source. User-authored
+  // classes and data attributes never pass through the static tag allowlist.
+  const slot = 'data-block-' + crypto.randomUUID()
   input.innerHTML = parsed.chunks
-    .map((c) => {
-      if (typeof c === 'string') return c
-      removed = true
-      return '\n'
-    })
+    .map((c, i) => (typeof c === 'string' ? c : `<span ${slot}="${i}"></span>`))
     .join('')
+  const demos = new Map<Text, { title: string; body: string }>()
+  let formulas = 0,
+    charts = 0
+  function literal(kind: 'math' | 'math-block' | 'mermaid' | 'html' | 'demo', body: string) {
+    const name = kind === 'math' ? 'span' : kind === 'math-block' ? 'div' : 'pre'
+    const el = input.content.ownerDocument.createElement(name)
+    el.className = 'zy-' + kind
+    // Treat embedded source as text even if it contains </pre> or HTML tags.
+    el.textContent = body
+    return el
+  }
+  function cleanSource(value: string) {
+    const cleaned = value.replace(
+      /(?:\b(?:file|paperres|paperdemo):(?:\/|%2f)+|\b[a-z]:[\\/]|~\/|\/(?:Users|Volumes|home|private|var|tmp|Applications|Library|System|opt|etc)\/|(?:\.\.\/)+)[^"'\x60<>\r\n)\]，。；]*/gi,
+      '[local-path]',
+    )
+    if (cleaned !== value) redacted = true
+    return cleaned
+  }
   // Never attach anything from the input to the document. Construct a new tree with
   // plain text, fixed tags and no URL-bearing attributes except generated image URLs.
   const hidden = hiddenElements(input.content)
@@ -132,14 +155,38 @@ export async function snapshot({ id, path, root }: Source): Promise<Snapshot> {
         removed = true
       return
     }
-    if (el.matches('.katex')) {
-      parent.append(
-        text(
-          el.querySelector('annotation')?.textContent ||
-            el.querySelector('.katex-html')?.textContent ||
-            '',
-        ),
-      )
+    if (el.hasAttribute(slot)) {
+      const c = parsed.chunks[Number(el.getAttribute(slot))]
+      if (!c || typeof c === 'string') return
+      if (c.kind === 'diagram') {
+        try {
+          parent.append(literal('mermaid', cleanSource(diagramSource(c.format, c.source))))
+          charts++
+        } catch {
+          removed = true
+        }
+      } else if (!c.attachment) {
+        const anchor = input.content.ownerDocument.createTextNode('')
+        parent.append(anchor)
+        const title = text(c.title).trim().slice(0, 100) || '交互演示'
+        demos.set(anchor, { title, body: cleanSource(c.source) })
+      } else removed = true
+      return
+    }
+    if (el.matches('.katex-error,.katex-block,.katex-display,.katex')) {
+      const tex = el.querySelector('annotation[encoding="application/x-tex"]')?.textContent
+      if (tex) {
+        parent.append(literal(el.matches('.katex') ? 'math' : 'math-block', cleanSource(tex)))
+        formulas++
+      } else parent.append('〔公式无法显示〕')
+      return
+    }
+    if (
+      (raw || !el.matches('.codeframe > pre:has(> code)')) &&
+      (el.matches('pre:has(code.language-html),pre:has(code.language-htm)') ||
+        (tag === 'pre' && /<(?:!doctype|html|script)\b/i.test(el.textContent || '')))
+    ) {
+      removed = true
       return
     }
     if (tag === 'input') {
@@ -199,7 +246,11 @@ export async function snapshot({ id, path, root }: Source): Promise<Snapshot> {
   for (const child of input.content.childNodes) visit(child, out, 0)
   // Reject paths split across inline tags instead of sending even part of one.
   const plain = out.textContent || ''
-  if (scrub(plain) !== plain || /(?:file|paperres|paperdemo):\/\//i.test(plain))
+  if (
+    /(?:file|paperres|paperdemo):\/\/|\/(?:Users|Volumes|home|private|var|tmp|Applications|Library|System)\//i.test(
+      plain,
+    )
+  )
     throw new Error('正文中仍含本地路径，请检查后再分享。')
   const title = out.querySelector('h1,h2')?.textContent?.trim().slice(0, 100) || '未命名笔记'
   const { ticket, items } = await native<{
@@ -215,15 +266,39 @@ export async function snapshot({ id, path, root }: Source): Promise<Snapshot> {
         img.remove()
       }
     }
-    if (!plain.trim() && !out.querySelector('img')) throw new Error('没有可分享的静态正文或图片。')
-    const html = out.innerHTML
-    if (new TextEncoder().encode(html).length > 4194304)
-      throw new Error('静态正文超过 4 MB，请精简后再分享。')
-    for (const [img, i] of references) if (items[i]) img.setAttribute('src', items[i].preview)
+    function variant(sources = new Map<HTMLElement, string>()) {
+      for (const [img, i] of references)
+        if (items[i]) img.setAttribute('src', 'assets/' + items[i].name)
+      for (const [slot, body] of sources) slot.textContent = body
+      const html = out.innerHTML
+      // Keep executable content out of the preview, even as escaped text.
+      for (const slot of sources.keys()) slot.textContent = ''
+      for (const [img, i] of references) if (items[i]) img.setAttribute('src', items[i].preview)
+      return { html, preview: out.innerHTML }
+    }
+    const basic = plain.trim() || out.querySelector('img') ? variant() : { html: '', preview: '' }
+    let rich: Snapshot['rich']
+    if (raw && source.trim()) {
+      const html = literal('html', cleanSource(source)).outerHTML
+      rich = { html, preview: literal('html', '').outerHTML }
+    } else if (demos.size) {
+      const sources = new Map<HTMLElement, string>()
+      for (const [anchor, { title, body }] of demos) {
+        const slot = literal('demo', '')
+        slot.dataset.title = title
+        anchor.replaceWith(slot)
+        sources.set(slot, body)
+      }
+      rich = variant(sources)
+    }
+    if (!basic.html && !rich) throw new Error('没有可分享的静态正文或图片。')
     return {
       ticket,
-      html,
-      preview: out.innerHTML,
+      ...basic,
+      rich,
+      demos: demos.size,
+      charts,
+      formulas,
       title,
       count: items.filter(Boolean).length,
       missing,

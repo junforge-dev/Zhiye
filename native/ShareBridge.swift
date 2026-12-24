@@ -238,12 +238,23 @@ final class ShareBridge {
               let html = fields["html"] as? String, !html.isEmpty,
               let days = fields["days"] as? Int, [0, 1, 7, 30].contains(days)
             else { throw fail("请重新预览本篇笔记。") }
+            let interactive = fields["interactive"] as? Bool == true
+            let standalone = documentTypes.contains((path as NSString).pathExtension.lowercased())
+            let hasDemo = html.contains(#"<pre class="zy-demo">"#)
+              || html.contains(#"<pre class="zy-demo" data-title=""#)
+            let hasDocument = html.contains(#"<pre class="zy-html">"#)
+            guard interactive == (hasDemo || hasDocument),
+              !hasDocument || (standalone && !hasDemo),
+              !hasDemo || !standalone, html.utf8.count <= 4 * mib
+            else { throw fail("请重新核对交互选项，分享正文不能超过 4 MB。") }
+            let assets = hasDocument ? [] : set.images
             var payload: Fields = [
               "html": html, "title": title, "expiresInDays": days,
-              "assets": set.images.map {
+              "assets": assets.map {
                 ["name": $0.name, "data": $0.bytes.base64EncodedString()]
               },
             ]
+            if interactive { payload["interactive"] = true }
             if let password = fields["password"] as? String { payload["password"] = password }
             let data = try JSONSerialization.data(
               withJSONObject: payload, options: .withoutEscapingSlashes)

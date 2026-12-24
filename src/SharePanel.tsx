@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 import { native, isHTML } from './model'
 import { scrub, snapshot, type Snapshot, type Source } from './sharePage'
+import { SharePreview } from './SharePreview'
 import './share.css'
 
 type Entry = {
@@ -44,6 +45,9 @@ export function SharePanel({ source, close }: { source: Source; close: () => voi
   const [remove, setRemove] = useState(false)
   const [days, setDays] = useState(7)
   const [page, setPage] = useState<Snapshot>()
+  const [interactive, setInteractive] = useState(false)
+  const selected = interactive ? page?.rich : page
+  const standalone = interactive && isHTML(path)
   const [link, setLink] = useState<Entry>()
   const [entries, setEntries] = useState<Entry[]>([])
   const [target, setTarget] = useState<Entry>()
@@ -103,6 +107,7 @@ export function SharePanel({ source, close }: { source: Source; close: () => voi
     let stopped = false,
       ticket = ''
     const release = () => void call('release', { ticket }).catch(() => {})
+    setInteractive(false)
     setPage(undefined)
     setProblem('')
     void snapshot(source)
@@ -131,7 +136,12 @@ export function SharePanel({ source, close }: { source: Source; close: () => voi
   }
   function configure(clear = false) {
     void run('正在保存', async () => {
-      await call('settings', { base: address, token: clear ? '' : token, clear })
+      await call('settings', {
+        base: address,
+        token: clear ? '' : token,
+        clear,
+      })
+      setInteractive(false)
       const saved = await info()
       setTitle(saved?.title || page?.title || '')
       setEntries([])
@@ -147,13 +157,17 @@ export function SharePanel({ source, close }: { source: Source; close: () => voi
     })
   }
   function publish() {
-    if (!page) return
+    if (!page || !selected?.html) return
     void run(link ? '正在更新' : '正在创建', async () => {
       if (scrub(title) !== title) throw new Error('标题中含有本地路径，请修改。')
+      if (interactive && page.demos > 24) throw new Error('一篇最多分享 24 段交互演示。')
+      if (new TextEncoder().encode(selected.html).length > 4194304)
+        throw new Error('分享正文超过 4 MB，请精简后再分享。')
       const item = await call<Entry>(link ? 'update' : 'create', {
         ...(link ? { shareId: link.id } : {}),
         title: title.trim(),
-        html: page.html,
+        html: selected.html,
+        interactive,
         ticket: page.ticket,
         days,
         ...(password || remove ? { password } : {}),
@@ -347,11 +361,42 @@ export function SharePanel({ source, close }: { source: Source; close: () => voi
                   更新时移除原密码
                 </label>
               )}
+              {page.rich && (
+                <div className="pub-choice">
+                  <label>
+                    <input
+                      type="checkbox"
+                      className="pub-interactive"
+                      checked={interactive}
+                      disabled={!!busy}
+                      onChange={(e) => {
+                        setInteractive(e.target.checked)
+                        setNotice('')
+                        setError('')
+                      }}
+                    />
+                    {isHTML(path) ? '保留网页交互' : '包含内嵌交互演示'}
+                    <small>{isHTML(path) ? '独立 HTML' : page.demos + ' 段'}</small>
+                  </label>
+                  {interactive ? (
+                    <p className="pub-alert">
+                      将分享{standalone ? '整页' : '演示'}
+                      源码，可能包含隐藏数据。外部脚本、联网和其他本地文件不可用。
+                    </p>
+                  ) : (
+                    <p>
+                      {page.html ? '默认只分享静态内容。' : '本篇只有交互内容，勾选后才能发布。'}
+                      {link && '更新将移除原网页中的交互。'}
+                    </p>
+                  )}
+                </div>
+              )}
               <div className="pub-scope">
                 <div>
-                  <button disabled={!!busy} onClick={() => go('preview')}>
+                  <button disabled={!!busy || !selected?.html} onClick={() => go('preview')}>
                     <ShieldCheck />
-                    预览本篇 · {page.count} 张图片
+                    {interactive ? '预览内容' : '预览本篇'}
+                    {!standalone && ' · ' + page.count + ' 张图片'}
                     <ChevronRight />
                   </button>
                   <button
@@ -366,15 +411,21 @@ export function SharePanel({ source, close }: { source: Source; close: () => voi
                     <RefreshCw />
                   </button>
                 </div>
-                <p>只发静态正文和配图，批注与复习数据留在本机。</p>
-                {page.missing > 0 && (
+                {!standalone && (
+                  <p>
+                    {page.formulas > 0 && page.formulas + ' 个公式 · '}
+                    {page.charts > 0 && page.charts + ' 张图表 · '}
+                    批注和复习数据留在本机。
+                  </p>
+                )}
+                {!standalone && page.missing > 0 && (
                   <p className="pub-alert">
                     有 {page.missing} 处图片无法分享。请检查缺图、外部地址、格式或大小，单张限 8
                     MB。
                   </p>
                 )}
-                {(isHTML(path) || page.removed || page.redacted) && (
-                  <p>部分内容已简化或略去，请核对预览。</p>
+                {((!standalone && (isHTML(path) || page.removed)) || page.redacted) && (
+                  <p>已简化或略去部分内容。</p>
                 )}
               </div>
             </>
@@ -392,7 +443,7 @@ export function SharePanel({ source, close }: { source: Source; close: () => voi
             </button>
             <button
               className="pub-primary"
-              disabled={!!busy || !ready || !page || !title.trim()}
+              disabled={!!busy || !ready || !selected?.html || !title.trim()}
               onClick={publish}
             >
               {link ? '更新原链接' : '创建链接'}
@@ -451,9 +502,7 @@ export function SharePanel({ source, close }: { source: Source; close: () => voi
           </div>
         </>
       )}
-      {mode === 'preview' && page && (
-        <div className="pub-preview" dangerouslySetInnerHTML={{ __html: page.preview }} />
-      )}
+      {mode === 'preview' && selected && <SharePreview preview={selected.preview} title={title} />}
       {mode === 'list' && (
         <div className="pub-entries">
           {!entries.length && <p>这个服务下还没有分享。</p>}
@@ -497,7 +546,10 @@ export function SharePanel({ source, close }: { source: Source; close: () => voi
               onClick={() =>
                 void run('正在撤销', async () => {
                   await call('delete', { shareId: target.id })
-                  if (target.id === link?.id) restoreLink(undefined)
+                  if (target.id === link?.id) {
+                    restoreLink(undefined)
+                    setInteractive(false)
+                  }
                   setEntries(entries.filter((x) => x.id !== target.id))
                   go(back)
                   setNotice('已撤销分享')
