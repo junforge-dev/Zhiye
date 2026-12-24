@@ -16,7 +16,7 @@ python3 - "$archive" <<'PY'
 import sys,tarfile
 with tarfile.open(sys.argv[1],'w:gz') as f:
     f.add('../src/shareVector.mts', arcname='shareVector.mts')
-    for p in ('package.json','package-lock.json','server.js','frame.js','build-reader.js','web-engine.mjs','test.js','view.js','public','node_modules','deploy','preview.js','sample.js'):
+    for p in ('package.json','package-lock.json','server.js','charts.js','frame.js','build-reader.js','web-engine.mjs','test.js','view.js','public','node_modules','deploy','preview.js','sample.js'):
         f.add(p)
 PY
 ssh "${ssh_opts[@]}" "$target" "set -eu; cd /opt/zhiye-share; test -x runtime/bin/node; test -d app; mkdir stage-$release; tar --no-same-owner -xzf - -C stage-$release" < "$archive"

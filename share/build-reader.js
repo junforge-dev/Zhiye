@@ -37,6 +37,12 @@ for (const name of [
   'Sun',
   'Moon',
   'ListTree',
+  'Pin',
+  'Search',
+  'X',
+  'ChevronRight',
+  'Minus',
+  'Plus',
 ]) {
   symbols[name] = renderToStaticMarkup(
     createElement(icons[name], { className: name === 'Activity' ? 'demo-icon' : '' }),
@@ -53,7 +59,9 @@ async function bundle() {
     configFile: false,
     publicDir: false,
     resolve: {
-      alias: [{ find: /^\.\/diagramEngine$/, replacement: path.resolve(__dirname, 'web-engine.mjs') }],
+      alias: [
+        { find: /^\.\/diagramEngine$/, replacement: path.resolve(__dirname, 'web-engine.mjs') },
+      ],
     },
     build: {
       target: 'safari17',
@@ -68,6 +76,13 @@ async function bundle() {
       },
     },
   })
+  fs.writeFileSync(
+    out + '/paper.css',
+    ['article', 'readingTheme', 'demo', 'charts']
+      .map((name) => read(out + '/' + name + '.css'))
+      .concat(read('public/read.css'))
+      .join('\n'),
+  )
 }
 bundle().catch((e) => {
   console.error(e)

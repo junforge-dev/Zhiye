@@ -172,10 +172,13 @@ function start({ base, token, dbPath, port }) {
   const attach = db.prepare('INSERT INTO assets VALUES(?,?,?,?)')
   const addFrame = db.prepare('INSERT INTO frames VALUES(?,?,?,?)')
   const getFrame = db.prepare('SELECT kind,source FROM frames WHERE id=? AND idx=?')
-  const purge = () =>
-    db
-      .prepare('DELETE FROM shares WHERE expiresAt IS NOT NULL AND expiresAt<=?')
-      .run(new Date().toISOString())
+  const charts = require('./charts')()
+  const purge = () => {
+    charts.purge(new Date().toISOString())
+    db.prepare('DELETE FROM shares WHERE expiresAt IS NOT NULL AND expiresAt<=?').run(
+      new Date().toISOString(),
+    )
+  }
   purge()
   const timer = setInterval(purge, 60000)
   timer.unref()
@@ -281,12 +284,16 @@ function start({ base, token, dbPath, port }) {
       db.exec('ROLLBACK')
       throw e
     }
-    res.status(old ? 200 : 201).json(dto(find.get(id)))
+    const saved = find.get(id)
+    charts.forget(id)
+    charts.get(saved)
+    res.status(old ? 200 : 201).json(dto(saved))
   }
   app.post('/api/shares', save)
   app.put('/api/shares/:id', save)
   app.delete('/api/shares/:id', (req, res) => {
     remove.run(req.params.id)
+    charts.forget(req.params.id)
     res.json({ ok: true })
   })
   app.use('/zhiye-ui/reader', (req, res, next) => {
@@ -372,7 +379,7 @@ function start({ base, token, dbPath, port }) {
     }
     res.type(file.mime).send(Buffer.from(file.data))
   })
-  app.get('/s/:id', load, (req, res) => {
+  app.get('/s/:id', load, async (req, res) => {
     const row = res.locals.row
     if (!req.path.endsWith('/')) return res.redirect(302, '/s/' + row.id + '/')
     if (!authorized(req, row))
@@ -382,7 +389,26 @@ function start({ base, token, dbPath, port }) {
         'Content-Security-Policy',
         res.get('Content-Security-Policy') + '; frame-src ' + base + '/s/' + row.id + '/frames/',
       )
-    res.send(view.article(row))
+    const task = charts.get(row)
+    let drawings
+    if (task) {
+      // An existing link may be cold after deployment. Never hold the article
+      // hostage to a complex chart or send a version revoked during rendering.
+      let timer
+      drawings = await Promise.race([
+        task,
+        new Promise((done) => {
+          timer = setTimeout(() => done([]), 600)
+        }),
+      ])
+      clearTimeout(timer)
+      const latest = find.get(row.id)
+      if (!latest || (latest.expiresAt && Date.parse(latest.expiresAt) <= Date.now()))
+        return res.status(404).send(view.gone())
+      if (latest.updatedAt !== row.updatedAt || !authorized(req, latest))
+        return res.redirect(303, req.path)
+    }
+    res.send(view.article(row, drawings))
   })
   app.use((req, res) => res.status(404).send(view.gone()))
   app.use((e, req, res, next) => {
