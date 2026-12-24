@@ -1,7 +1,9 @@
 # Added only in the HTTPS vhost of sync.zhaolin.online.
-location ~ "^/(?:s/[A-Za-z0-9_-]{22}(?:/.*)?|api/shares(?:/[A-Za-z0-9_-]{22})?/?|zhiye-ui/read\.(?:css|js))$" {
+location ~ "^/(?:s/[A-Za-z0-9_-]{22}(?:/.*)?|api/shares(?:/[A-Za-z0-9_-]{22})?/?|zhiye-ui/(?:read\.(?:css|js)|rich\.js|reader/(?:fonts/)?[A-Za-z0-9_.-]+))$" {
   if ($host != sync.zhaolin.online) { return 404; }
   access_log off;
+  gzip on;
+  gzip_types application/javascript text/css;
   client_max_body_size 32m;
   proxy_request_buffering off;
   proxy_buffering off;

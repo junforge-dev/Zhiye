@@ -68,7 +68,7 @@ test('sharing lifecycle', async (t) => {
     assert.equal(read.status, 200)
     assert.match(read.headers.get('cache-control'), /no-store/)
     assert.doesNotMatch(html, /window.bad|onclick|javascript:/)
-    assert.equal(html.match(/<h1>/g).length, 1)
+    assert.equal(html.match(/<h1\b[^>]*>/g).length, 1)
     const pic = await get(url + 'assets/1.png')
     assert.equal(pic.headers.get('content-type'), 'image/png')
     assert.equal(Buffer.from(await pic.arrayBuffer()).toString('base64'), data)
@@ -99,6 +99,53 @@ test('sharing lifecycle', async (t) => {
     assert.match(await (await get(url)).text(), /第二版/)
     assert.equal((await get(url + 'assets/1.png')).status, 404)
   })
+  await t.test(
+    'rich content requires opt-in, excludes scripts from the article, and protects frames',
+    async () => {
+      const sample = {
+        title: '公式和演示',
+        html: '<span class="zy-math">x^2</span><div class="zy-math-block">a+b</div><pre class="zy-mermaid">graph LR\n A--&gt;B</pre><pre class="zy-demo" data-title="交互演示">&lt;script&gt;const marker=42&lt;/script&gt;</pre>',
+        assets: [],
+      }
+      assert.equal((await api('POST', '', sample)).status, 400)
+      const created = await api('POST', '', { ...sample, interactive: true })
+      assert.equal(created.status, 201)
+      const rich = await created.json(),
+        path = '/s/' + rich.id + '/',
+        frame = path + 'frames/0'
+      const article = await (await get(path)).text()
+      assert.match(article, /zy-math-block/)
+      assert.match(article, /katex.min.js/)
+      assert.match(article, /zy-mermaid/)
+      assert.match(article, /data-frame="0"/)
+      assert.doesNotMatch(article, /marker=42|查看源码/)
+      assert.match(article, /data-title="交互演示"/)
+      const visible = article.replace(/<[^>]*>/g, '')
+      assert.doesNotMatch(visible, /graph LR|x\^2|marker=42/)
+      assert.doesNotMatch(await (await get(frame + '?preview=1')).text(), /marker=42|<script>/)
+      const f = await get(frame)
+      assert.match(await f.text(), /<script>const marker=42<\/script>/)
+      const csp = f.headers.get('content-security-policy')
+      assert.match(csp, /sandbox allow-scripts;/)
+      assert.match(csp, /connect-src 'none'/)
+      assert.doesNotMatch(csp, /allow-same-origin/)
+      assert.match(
+        (await get(frame + '?preview=1')).headers.get('content-security-policy'),
+        /script-src 'none'/,
+      )
+      assert.equal((await get(frame, { headers: { 'Sec-Fetch-Dest': 'document' } })).status, 403)
+      await api('PUT', rich.id, { ...sample, interactive: true, password: 'test' })
+      assert.equal((await get(frame)).status, 403)
+      await api('PUT', rich.id, { ...draft, password: '' })
+      assert.equal((await get(frame)).status, 404)
+      await api('PUT', rich.id, { ...sample, interactive: true })
+      await api('DELETE', rich.id)
+      assert.equal((await get(frame)).status, 404)
+      const db = new DatabaseSync(dbPath)
+      assert.equal(db.prepare('SELECT count(*) AS n FROM frames').get().n, 0)
+      db.close()
+    },
+  )
   await t.test('revoke and expire both article and asset', async () => {
     await api('PUT', id, draft)
     assert.equal((await api('DELETE', id)).status, 200)

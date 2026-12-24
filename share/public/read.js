@@ -12,6 +12,11 @@ $('#theme').onclick = () => {
     localStorage.setItem('zy-mode', root.dataset.mode)
   } catch {}
 }
+root.classList.toggle('dark', root.dataset.mode === 'dark')
+new MutationObserver(() => root.classList.toggle('dark', root.dataset.mode === 'dark')).observe(root, {
+  attributes: true,
+  attributeFilter: ['data-mode'],
+})
 if ($('article')) {
   const progress = $('progress')
   function update() {
@@ -19,7 +24,7 @@ if ($('article')) {
   }
   addEventListener('scroll', update, { passive: true })
   new ResizeObserver(update).observe(document.body)
-  const headings = document.querySelectorAll('article :is(h1,h2,h3)')
+  const headings = document.querySelectorAll('article :is(h1,h2,h3):not(.paper-title)')
   if (headings.length) {
     const toggle = $('#toc'),
       nav = $('nav')
@@ -49,9 +54,32 @@ if ($('article')) {
       }
     })
   }
-  const dialog = $('dialog'),
+  const dialog = $('dialog.photo'),
     zoom = $('dialog img')
   dialog.onclick = () => dialog.close()
+  for (const code of document.querySelectorAll('article pre:not(.zy-mermaid)>code')) {
+    const pre = code.parentElement,
+      box = document.createElement('div'),
+      bar = document.createElement('div')
+    box.className = 'codeframe'
+    bar.className = 'codebar'
+    const language = document.createElement('span')
+    language.textContent = code.className.replace(/^language-/, '') || 'text'
+    const copy = document.createElement('button')
+    copy.textContent = '复制'
+    copy.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(code.textContent)
+        copy.textContent = '已复制'
+      } catch {
+        copy.textContent = '请手动复制'
+      }
+      setTimeout(() => (copy.textContent = '复制'), 1800)
+    }
+    pre.replaceWith(box)
+    bar.append(language, copy)
+    box.append(bar, pre)
+  }
   for (const img of document.querySelectorAll('article img')) {
     img.tabIndex = 0
     img.setAttribute('role', 'button')

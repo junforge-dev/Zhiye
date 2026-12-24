@@ -8,6 +8,7 @@ const { promisify } = require('node:util')
 const fs = require('node:fs'),
   path = require('node:path')
 const view = require('./view')
+const frame = require('./frame')
 const rand = (n = 16) => randomBytes(n).toString('base64url')
 const sum = (s) => createHash('sha256').update(s).digest()
 const equal = (a, b) => timingSafeEqual(sum(a), sum(b))
@@ -75,9 +76,16 @@ function prepare(body, files) {
       ol: ['start'],
       code: ['class'],
       span: ['class'],
+      div: ['class'],
+      pre: ['class', 'data-title'],
       details: ['open'],
     },
-    allowedClasses: { code: ['language-*', 'hljs'], span: ['hljs-*'] },
+    allowedClasses: {
+      code: ['language-*', 'hljs'],
+      span: ['hljs-*', 'zy-math'],
+      div: ['zy-math-block'],
+      pre: ['zy-mermaid', 'zy-demo', 'zy-html'],
+    },
     allowedSchemes: ['http', 'https'],
     allowProtocolRelative: false,
     nonTextTags: [
@@ -95,6 +103,13 @@ function prepare(body, files) {
     nestingLimit: 80,
     parseStyleAttributes: false,
     transformTags: {
+      pre: (tagName, a) => {
+        const attribs = {}
+        if (['zy-mermaid', 'zy-demo', 'zy-html'].includes(a.class)) attribs.class = a.class
+        if (a.class === 'zy-demo' && a['data-title'])
+          attribs['data-title'] = a['data-title'].trim().slice(0, 120)
+        return { tagName, attribs }
+      },
       a: (tagName, a) =>
         /^https?:\/\//i.test(a.href || '')
           ? { tagName, attribs: { href: a.href, rel: 'noopener noreferrer nofollow', target: '_blank' } }
@@ -131,11 +146,14 @@ function start({ base, token, dbPath, port }) {
   const db = new DatabaseSync(dbPath)
   db.exec(`PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON; PRAGMA journal_mode=DELETE;
  CREATE TABLE IF NOT EXISTS shares(id TEXT PRIMARY KEY,title TEXT,html TEXT,createdAt TEXT,updatedAt TEXT,expiresAt TEXT,salt TEXT,hash TEXT);
+ CREATE TABLE IF NOT EXISTS frames(id TEXT REFERENCES shares ON DELETE CASCADE,idx INTEGER,kind TEXT,source TEXT,PRIMARY KEY(id,idx));
  CREATE TABLE IF NOT EXISTS assets(id TEXT REFERENCES shares ON DELETE CASCADE,name TEXT,mime TEXT,data BLOB,PRIMARY KEY(id,name));`)
   const find = db.prepare('SELECT * FROM shares WHERE id=?')
   const remove = db.prepare('DELETE FROM shares WHERE id=?')
   const insert = db.prepare('INSERT INTO shares VALUES(?,?,?,?,?,?,?,?)')
   const attach = db.prepare('INSERT INTO assets VALUES(?,?,?,?)')
+  const addFrame = db.prepare('INSERT INTO frames VALUES(?,?,?,?)')
+  const getFrame = db.prepare('SELECT kind,source FROM frames WHERE id=? AND idx=?')
   const purge = () =>
     db
       .prepare('DELETE FROM shares WHERE expiresAt IS NOT NULL AND expiresAt<=?')
@@ -165,7 +183,7 @@ function start({ base, token, dbPath, port }) {
       'X-Robots-Tag': 'noindex, nofollow, noarchive',
       'Cross-Origin-Resource-Policy': 'same-origin',
       'Content-Security-Policy':
-        "default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'",
+        "default-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; worker-src 'self'; script-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'",
     })
     next()
   })
@@ -216,7 +234,7 @@ function start({ base, token, dbPath, port }) {
       '密码长度超限',
     )
     const files = unpack(assets),
-      safe = prepare(html, files)
+      { body: safe, frames } = frame.split(prepare(html, files), req.body.interactive, check)
     let { hash = null, salt = null } = old || {}
     if (password !== undefined) {
       salt = password ? rand() : null
@@ -236,6 +254,7 @@ function start({ base, token, dbPath, port }) {
     try {
       if (old) remove.run(id)
       insert.run(id, title.trim(), safe, old?.createdAt || now, now, exp, salt, hash)
+      frames.forEach(({ kind, source }, idx) => addFrame.run(id, idx, kind, source))
       for (const [name, f] of files) attach.run(id, name, f.mime, f.b)
       db.exec('COMMIT')
     } catch (e) {
@@ -249,6 +268,12 @@ function start({ base, token, dbPath, port }) {
   app.delete('/api/shares/:id', (req, res) => {
     remove.run(req.params.id)
     res.json({ ok: true })
+  })
+  app.use('/zhiye-ui/reader', (req, res, next) => {
+    res.set('Cache-Control', 'public, max-age=3600')
+    if (req.path === '/mermaid-worker.js')
+      res.set('Content-Security-Policy', "default-src 'none'; connect-src 'none'; script-src 'none'")
+    next()
   })
   app.use(
     '/zhiye-ui',
@@ -294,6 +319,13 @@ function start({ base, token, dbPath, port }) {
       res.redirect(303, '/s/' + row.id + '/')
     },
   )
+  app.get('/s/:id/frames/:index', load, (req, res) => {
+    const row = res.locals.row
+    if (!authorized(req, row)) return res.sendStatus(403)
+    const f = /^\d{1,2}$/.test(req.params.index) && getFrame.get(row.id, Number(req.params.index))
+    if (!f) return res.sendStatus(404)
+    frame.respond(req, res, f, base)
+  })
   app.get('/s/:id/assets/:name', load, (req, res) => {
     const row = res.locals.row
     if (!authorized(req, row)) return res.sendStatus(403)
@@ -308,19 +340,22 @@ function start({ base, token, dbPath, port }) {
     if (!req.path.endsWith('/')) return res.redirect(302, '/s/' + row.id + '/')
     if (!authorized(req, row))
       return res.set('Referrer-Policy', 'strict-origin').status(401).send(view.locked(false))
+    if (row.html.includes('data-frame='))
+      res.set(
+        'Content-Security-Policy',
+        res.get('Content-Security-Policy') + '; frame-src ' + base + '/s/' + row.id + '/frames/',
+      )
     res.send(view.article(row))
   })
   app.use((req, res) => res.status(404).send(view.gone()))
   app.use((e, req, res, next) => {
     if (res.headersSent) return next(e)
     const code = e.status || 500
-    res
-      .status(code)
-      .json({
-        error:
-          e.publicMessage ||
-          (code === 413 ? '分享内容超过 32 MiB' : code >= 500 ? '服务暂不可用' : '请求格式不正确'),
-      })
+    res.status(code).json({
+      error:
+        e.publicMessage ||
+        (code === 413 ? '分享内容超过 32 MiB' : code >= 500 ? '服务暂不可用' : '请求格式不正确'),
+    })
   })
   const server = app.listen(port, '127.0.0.1')
   server.on('close', () => {

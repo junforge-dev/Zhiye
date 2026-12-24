@@ -5,16 +5,17 @@ cd "$(dirname "$0")/.."
 target="${1:?Usage: deploy/release.sh ssh-host}"
 ssh_opts=(-o StrictHostKeyChecking=yes)
 if [[ -n "${SSH_CONTROL_PATH:-}" ]]; then ssh_opts+=(-S "$SSH_CONTROL_PATH"); fi
-[[ "$target" != -* && -z "$(git status --porcelain)" ]] || { echo "需要明确的 SSH 目标和干净的工作区"; exit 1; }
-release=$(git rev-parse --short=12 HEAD)
+[[ "$target" != -* && -z "$(git status --porcelain -- . ../src/diagram.worker.js ../src/article.css ../src/demo-frame.js ../src/diagrams.ts ../src/diagrams.css ../src/diagramSyntax.ts ../src/demo.css ../src/readingTheme.css ../package-lock.json)" ]] || { echo "需要明确的 SSH 目标和干净的工作区"; exit 1; }
+release=$(git log -1 --format=%h --abbrev=12 -- . ../src/diagram.worker.js ../src/article.css ../src/demo-frame.js ../src/diagrams.ts ../src/diagrams.css ../src/diagramSyntax.ts ../src/demo.css ../src/readingTheme.css ../package-lock.json)
 npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+npm run build
 npm test
 archive=$(mktemp)
 trap 'rm -f "$archive"' EXIT
 python3 - "$archive" <<'PY'
 import sys,tarfile
 with tarfile.open(sys.argv[1],'w:gz') as f:
-    for p in ('package.json','package-lock.json','server.js','test.js','view.js','public','node_modules','deploy','preview.js','sample.js'):
+    for p in ('package.json','package-lock.json','server.js','frame.js','build-reader.js','web-engine.mjs','test.js','view.js','public','node_modules','deploy','preview.js','sample.js'):
         f.add(p)
 PY
 ssh "${ssh_opts[@]}" "$target" "set -eu; cd /opt/zhiye-share; test -x runtime/bin/node; test -d app; mkdir stage-$release; tar --no-same-owner -xzf - -C stage-$release" < "$archive"
