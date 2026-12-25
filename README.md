@@ -3,15 +3,15 @@
 <p align="center">打开文件夹，直接阅读 Markdown 和 HTML。用 Typora 或其他编辑器写作，用纸页查找、阅读和复习。</p>
 <p align="center">
   <a href="https://junforge-dev.github.io/Zhiye/"><strong>项目主页</strong></a> ·
-  <a href="https://github.com/junforge-dev/Zhiye/releases/download/v1.6.0/Zhiye-1.6.0-Windows-Setup.exe"><strong>Windows 1.6.0</strong></a> ·
-  <a href="https://github.com/junforge-dev/Zhiye/releases/download/v1.6.0/Zhiye-1.5.1-macOS-arm64.dmg"><strong>Mac 1.5.1</strong></a> ·
-  <a href="https://github.com/junforge-dev/Zhiye/releases">版本记录</a> ·
+  <a href="https://github.com/junforge-dev/Zhiye/releases/download/v1.17.1/Zhiye-1.17.1-Windows-Setup.exe"><strong>Windows 1.17.1</strong></a> ·
+  <a href="https://github.com/junforge-dev/Zhiye/releases/download/v1.17.1/Zhiye-1.17.1-macOS-arm64.dmg"><strong>Mac 1.17.1</strong></a> ·
+  <a href="https://github.com/junforge-dev/Zhiye/releases/tag/v1.17.1">版本说明</a> ·
   <a href="https://github.com/junforge-dev/Zhiye/issues">反馈问题</a>
 </p>
 
 **第一次使用？** 选一个[安装包](#下载与安装)，打开已有的笔记文件夹即可。阅读和搜索都在本机完成，无需导入笔记、注册账号或部署服务器。
 
-**想用 Mac 1.17.1？** 请[从源码构建](#从源码构建)。[单篇网页分享](#分享单篇笔记)、[交互演示](#在笔记里插入交互演示)、[标注](#给正文做标注)和[复习](#用问题复习)已在 Mac 源码中提供，尚未包含在上面的公开安装包中。
+**1.17.1 版** · Windows 和 Mac 都支持本地 Markdown 与 HTML 阅读、正文搜索、数学公式和 Mermaid 图表。Mac 版还支持[标注](#给正文做标注)、[复习](#用问题复习)、[交互演示](#在笔记里插入交互演示)和[单篇网页分享](#分享单篇笔记)。
 
 ![纸页阅读界面，左侧为本地文件树，右侧显示 Markdown 笔记《阅读的节奏》](docs/images/reading.png)
 
@@ -19,9 +19,9 @@
 
 | 安装包 | 系统要求 | 安装方法 |
 | --- | --- | --- |
-| **[Windows 安装版 1.6.0 · EXE](https://github.com/junforge-dev/Zhiye/releases/download/v1.6.0/Zhiye-1.6.0-Windows-Setup.exe)** | Windows 10 22H2 / 11 | 双击安装到当前用户，从开始菜单打开「纸页」 |
-| **[Windows 免安装版 1.6.0 · ZIP](https://github.com/junforge-dev/Zhiye/releases/download/v1.6.0/Zhiye-1.6.0-Windows-Portable.zip)** | Windows 10 22H2 / 11 | 完整解压后打开 `Zhiye.exe`，保留一起解压的文件和目录 |
-| **[Mac 版 1.5.1 · DMG](https://github.com/junforge-dev/Zhiye/releases/download/v1.6.0/Zhiye-1.5.1-macOS-arm64.dmg)** | Apple 芯片，macOS 14 及以上 | 打开磁盘映像，将「纸页」拖进「应用程序」 |
+| **[Windows 安装版 1.17.1 · EXE](https://github.com/junforge-dev/Zhiye/releases/download/v1.17.1/Zhiye-1.17.1-Windows-Setup.exe)** | Windows 10 22H2 / 11 | 双击安装到当前用户，从开始菜单打开「纸页」 |
+| **[Windows 免安装版 1.17.1 · ZIP](https://github.com/junforge-dev/Zhiye/releases/download/v1.17.1/Zhiye-1.17.1-Windows-Portable.zip)** | Windows 10 22H2 / 11 | 完整解压后打开 `Zhiye.exe`，保留一起解压的文件和目录 |
+| **[Mac 版 1.17.1 · DMG](https://github.com/junforge-dev/Zhiye/releases/download/v1.17.1/Zhiye-1.17.1-macOS-arm64.dmg)** | Apple 芯片，macOS 14 及以上 | 打开磁盘映像，将「纸页」拖进「应用程序」 |
 
 ### 打开自己的笔记
 
@@ -32,7 +32,7 @@
 <details>
 <summary>Windows 运行环境、全屏和卸载</summary>
 
-两个 Windows 包都兼容 x64 和 ARM64，无需另选处理器型号。Windows 11 24H2 及以上的 ARM 电脑可原生运行。[查看安装、全屏、还原和卸载测试记录](https://github.com/junforge-dev/Zhiye/actions/runs/49960843208)。
+两个 Windows 包都兼容 x64 和 ARM64，无需另选处理器型号。Windows 11 24H2 及以上的 ARM 电脑可原生运行。[查看安装、全屏、还原和卸载测试记录](https://github.com/junforge-dev/Zhiye/actions/runs/51738902830)。
 
 - 运行需要 .NET Framework 4.8 或更高版本和 Microsoft Edge WebView2。若缺少 WebView2，请从[微软官方下载页](https://developer.microsoft.com/microsoft-edge/webview2/#download-section)安装 Evergreen 运行时。
 - 按 **F11** 进入或退出全屏，也可按 **Esc** 恢复原窗口。打开菜单、页内查找或图片预览时，**Esc** 优先关闭浮层。
@@ -43,18 +43,18 @@
 <details>
 <summary>核对下载来源与 SHA-256</summary>
 
-Windows 包未做发布者签名，Mac 包为临时签名、未经 Apple 公证。系统可能提示无法识别开发者。请从本仓库的 [Releases](https://github.com/junforge-dev/Zhiye/releases/latest) 下载，在下载目录运行对应命令，逐字核对 [SHA256SUMS.txt](https://github.com/junforge-dev/Zhiye/releases/download/v1.6.0/SHA256SUMS.txt) 中同名文件的哈希值。来源不明或校验失败时请勿打开。
+Windows 包未做发布者签名，Mac 包为临时签名、未经 Apple 公证。系统可能提示无法识别开发者。请从本仓库的 [Releases](https://github.com/junforge-dev/Zhiye/releases/latest) 下载，在下载目录运行对应命令，逐字核对 [SHA256SUMS.txt](https://github.com/junforge-dev/Zhiye/releases/download/v1.17.1/SHA256SUMS.txt) 中同名文件的哈希值。来源不明或校验失败时请勿打开。
 
 Windows PowerShell
 
 ```powershell
-Get-FileHash .\Zhiye-1.6.0-Windows-* -Algorithm SHA256 | Format-List Path, Hash
+Get-FileHash .\Zhiye-1.17.1-Windows-* -Algorithm SHA256 | Format-List Path, Hash
 ```
 
 Mac 终端
 
 ```sh
-shasum -a 256 Zhiye-1.5.1-macOS-arm64.dmg
+shasum -a 256 Zhiye-1.17.1-macOS-arm64.dmg
 ```
 
 </details>
@@ -68,7 +68,7 @@ shasum -a 256 Zhiye-1.5.1-macOS-arm64.dmg
 
 [![输入「旧车票」，点击匹配片段后在笔记中定位和高亮](docs/images/search.png)](docs/images/search.png)
 
-**文件操作**　右键单击另一篇笔记，可收藏、用 Typora 打开 Markdown，或在系统文件管理器里定位。Mac 也支持按住 Control 单击。当前源码版可点「复制文件路径」，把这篇笔记的完整路径粘贴到编辑器或终端。按 Esc 或点菜单外只会关闭菜单，保留正在阅读的文章。[Mac 右键菜单](docs/images/context.png) · [Windows 右键菜单](docs/images/windows-context.png)
+**文件操作**　右键单击另一篇笔记，可收藏、用 Typora 打开 Markdown，或在系统文件管理器里定位。Mac 也支持按住 Control 单击。点「复制文件路径」，把这篇笔记的完整路径粘贴到编辑器或终端。按 Esc 或点菜单外只会关闭菜单，保留正在阅读的文章。[Mac 右键菜单](docs/images/context.png) · [Windows 右键菜单](docs/images/windows-context.png)
 
 **搜索范围**　文件名搜索包括路径和 HTML 文件名。正文搜索仅按需读取当前库中可见的 Markdown 源文件，不区分大小写，最多显示 200 篇，关键词最长 128 个字符。链接地址和标记语法等内容在排版后可能不可见，这时会提示原文匹配。搜索不建立磁盘全文索引。
 
@@ -76,7 +76,7 @@ shasum -a 256 Zhiye-1.5.1-macOS-arm64.dmg
 
 ## 分享单篇笔记
 
-Mac 1.17.1 可以把当前笔记发布为网页，读者用浏览器就能打开。**只有点击「创建链接」或「更新原链接」才会上传内容。** 日常阅读、保存和刷新不会同步到网页。
+Mac 版可以把当前笔记发布为网页，读者用浏览器就能打开。**只有点击「创建链接」或「更新原链接」才会上传内容。** 日常阅读、保存和刷新不会同步到网页。
 
 1. **首次设置。** 打开右上角「分享为网页」→「分享设置」，填写可信的[分享服务](share/README.md)地址和发布令牌。令牌保存在 Mac 钥匙串，能管理该服务的分享，请勿发给读者。
 2. **发布。** 确认网页标题、图片和动画数量，选择 1 天、7 天、30 天或长期。可设置访问密码。留空时，任何拿到新链接的人都能阅读。
@@ -175,7 +175,7 @@ MR 图像质量
 - **让版面适合当前窗口。** 拖动左栏或固定右栏靠近正文的边缘，分别调整宽度，双击恢复自动宽度。点 **Aa** 调字体、字号、行距、字距、版心和外观。支持代码高亮、数学公式、表格、脚注、高亮标记和任务列表。
 - **读长文时固定章节目录。** 在右上角打开本页目录，点空心图钉固定目录，再点实心图钉取消固定。收起右栏后正文自动居中，重新展开时尽量保留当前阅读位置。需要查看宽表格或大图时，可以选择 **Aa → 版心 → 铺满**。目录与排版面板共用浮层，切换时不挤动正文。
 - **在外部编辑后接着读。** 纸页会留意当前笔记、相关资源与文件树的变化。点击库名旁的刷新按钮，或按 **Ctrl+R**、**F5**（Windows）或 **⌘ R**（Mac），即可重扫可见目录、清空缓存并重读当前笔记。其他笔记在打开时读取，Markdown 会尽量保留当前段落。
-- **Mac 本地版刷新进度。** 当前笔记优先读取，文件树同时扫描。窗口底部显示仍在处理的部分，两边都更新后才提示完成。库内移动时优先用系统文件引用查找原笔记。如果编辑器在不同目录重建了文件，只有新旧目录树各有一篇同名笔记时才跟到新路径。此操作只切换阅读位置，不迁移标注或复习关联。
+- **Mac 刷新进度。** 当前笔记优先读取，文件树同时扫描。窗口底部显示仍在处理的部分，两边都更新后才提示完成。库内移动时优先用系统文件引用查找原笔记。如果编辑器在不同目录重建了文件，只有新旧目录树各有一篇同名笔记时才跟到新路径。此操作只切换阅读位置，不迁移标注或复习关联。
 
 | 固定本页目录 | 调整阅读排版 |
 | --- | --- |
@@ -201,7 +201,7 @@ MR 图像质量
 
 ### Typora 的图表和常用语法
 
-当前源码支持 [Typora 的图表写法](https://support.typora.io/Draw-Diagrams-With-Markdown/)。在顶层单独写一个闭合代码块。Mermaid 在接近阅读位置时由本地 [Mermaid 引擎](https://mermaid.js.org/config/usage.html) 绘制。普通笔记不加载图表引擎。旧式 `flow` 和 `sequence` 支持常用节点、分支、消息和注释，复杂语法、链接行为及自定义主题可能与 Typora 有差异。
+纸页支持 [Typora 的图表写法](https://support.typora.io/Draw-Diagrams-With-Markdown/)。在顶层单独写一个闭合代码块。Mermaid 在接近阅读位置时由本地 [Mermaid 引擎](https://mermaid.js.org/config/usage.html) 绘制。普通笔记不加载图表引擎。旧式 `flow` 和 `sequence` 支持常用节点、分支、消息和注释，复杂语法、链接行为及自定义主题可能与 Typora 有差异。
 
 ```mermaid
 flowchart LR
