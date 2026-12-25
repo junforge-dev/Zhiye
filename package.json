@@ -1,6 +1,6 @@
 {
   "name": "zhiyereader",
-  "version": "1.6.0",
+  "version": "1.17.1",
   "description": "纸页 · macOS 与 Windows 本地 Markdown 和 HTML 笔记阅读器",
   "scripts": {
     "build": "tsc --noEmit && vite build",
