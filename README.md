@@ -1,27 +1,19 @@
 <p align="center"><img src="docs/images/icon.png" width="94" alt="纸页应用图标"></p>
 <h1 align="center">纸页 · Zhiye</h1>
-<p align="center">在 Windows 和 Mac 上阅读本地 Markdown 笔记和 HTML 网页。沿用原来的文件夹，保留你喜欢的编辑器。</p>
+<p align="center">打开文件夹，直接阅读 Markdown 和 HTML。用 Typora 或其他编辑器写作，用纸页查找、阅读和复习。</p>
 <p align="center">
   <a href="https://junforge-dev.github.io/Zhiye/"><strong>项目主页</strong></a> ·
-  <a href="https://github.com/junforge-dev/Zhiye/releases/download/v1.6.0/Zhiye-1.6.0-Windows-Setup.exe"><strong>下载 Windows 版</strong></a> ·
-  <a href="https://github.com/junforge-dev/Zhiye/releases/download/v1.5.1/Zhiye-1.5.1-macOS-arm64.dmg"><strong>下载 Mac 版</strong></a> ·
+  <a href="https://github.com/junforge-dev/Zhiye/releases/download/v1.6.0/Zhiye-1.6.0-Windows-Setup.exe"><strong>Windows 1.6.0</strong></a> ·
+  <a href="https://github.com/junforge-dev/Zhiye/releases/download/v1.6.0/Zhiye-1.5.1-macOS-arm64.dmg"><strong>Mac 1.5.1</strong></a> ·
   <a href="https://github.com/junforge-dev/Zhiye/releases">版本记录</a> ·
   <a href="https://github.com/junforge-dev/Zhiye/issues">反馈问题</a>
 </p>
 
+**第一次使用？** 选一个[安装包](#下载与安装)，打开已有的笔记文件夹即可。阅读和搜索都在本机完成，无需导入笔记、注册账号或部署服务器。
+
+**想用 Mac 1.17.1？** 请[从源码构建](#从源码构建)。[单篇网页分享](#分享单篇笔记)、[交互演示](#在笔记里插入交互演示)、[标注](#给正文做标注)和[复习](#用问题复习)已在 Mac 源码中提供，尚未包含在上面的公开安装包中。
+
 ![纸页阅读界面，左侧为本地文件树，右侧显示 Markdown 笔记《阅读的节奏》](docs/images/reading.png)
-
-## 仓库结构
-
-| 目录 | 内容 |
-| --- | --- |
-| [src](src/) | Mac 和 Windows 共用的阅读界面 |
-| [native](native/) | Mac 客户端与钥匙串访问 |
-| [Windows](Windows/) | Windows 客户端与安装脚本 |
-| [share](share/) | ZhiyeShare 分享服务、网页阅读界面与部署脚本 |
-| [docs](docs/) | 项目主页和截图 |
-
-桌面版可以独立构建和使用。要运行分享服务，请进入 [share](share/README.md) 单独安装依赖。服务端测试和预览使用示例数据。
 
 ## 下载与安装
 
@@ -29,15 +21,24 @@
 | --- | --- | --- |
 | **[Windows 安装版 1.6.0 · EXE](https://github.com/junforge-dev/Zhiye/releases/download/v1.6.0/Zhiye-1.6.0-Windows-Setup.exe)** | Windows 10 22H2 / 11 | 双击安装到当前用户，从开始菜单打开「纸页」 |
 | **[Windows 免安装版 1.6.0 · ZIP](https://github.com/junforge-dev/Zhiye/releases/download/v1.6.0/Zhiye-1.6.0-Windows-Portable.zip)** | Windows 10 22H2 / 11 | 完整解压后打开 `Zhiye.exe`，保留一起解压的文件和目录 |
-| **[Mac 版 1.5.1 · DMG](https://github.com/junforge-dev/Zhiye/releases/download/v1.5.1/Zhiye-1.5.1-macOS-arm64.dmg)** | Apple 芯片，macOS 14 及以上 | 打开磁盘映像，将「纸页」拖进「应用程序」 |
+| **[Mac 版 1.5.1 · DMG](https://github.com/junforge-dev/Zhiye/releases/download/v1.6.0/Zhiye-1.5.1-macOS-arm64.dmg)** | Apple 芯片，macOS 14 及以上 | 打开磁盘映像，将「纸页」拖进「应用程序」 |
 
-首次启动会打开示例笔记。按 **Ctrl+O** 或 **⌘ O** 选择你的笔记文件夹，按 **Ctrl+K** 或 **⌘ K** 搜索文件名和路径。无需导入、注册或搭建服务。阅读与搜索不会改动原文件。编辑时可从工具栏用 Typora 打开 Markdown 文件，也可以交给 AI 或其他编辑器修改。
+### 打开自己的笔记
 
-**Windows 全屏阅读**　按 **F11** 或点右上角的全屏图标，Markdown 和 HTML 笔记都会铺满当前显示器。再按 **F11** 或 **Esc** 退出，恢复原窗口，原先最大化的窗口仍会最大化。有菜单、页内查找或图片预览时，**Esc** 优先收起当前浮层。
+1. **选目录。** 首次启动会显示示例。按 **Ctrl+O** 或 **⌘O**，选择同时包含笔记和图片的上层目录。可以隐藏 `assets` 等文件夹，正文仍能显示其中的图片。
+2. **找文章。** 按 **Ctrl+K** 或 **⌘K** 搜文件名和路径。只记得原文中的一句话时，用 **Ctrl+Shift+F** 或 **⇧⌘F** 搜 Markdown 正文。
+3. **继续写。** 从工具栏用 Typora 打开 Markdown，或让其他编辑器修改原文件。保存后，按 **Ctrl+R** 或 **⌘R** 重读当前笔记并刷新文件树。
 
-Windows 安装包和免安装包都兼容 x64 和 ARM64，无需另选处理器型号。已在 Windows x64 和 Windows 11 ARM64 上[验证安装、全屏、还原、阅读和卸载](https://github.com/junforge-dev/Zhiye/actions/runs/49960843208)。Windows 11 24H2 及以上的 ARM 电脑可原生运行。
+<details>
+<summary>Windows 运行环境、全屏和卸载</summary>
 
-Windows 使用 .NET Framework 4.8 或更高版本和 Microsoft Edge WebView2。按 <kbd>F11</kbd> 或点右上角图标进入全屏，再按 <kbd>F11</kbd> 或 <kbd>Esc</kbd> 退出。若提示缺少 WebView2，请从[微软官方下载页](https://developer.microsoft.com/microsoft-edge/webview2/#download-section)安装 Evergreen 运行时。安装版和免安装版共用 `%LOCALAPPDATA%\Zhiye` 下的偏好、示例副本和 WebView2 数据，卸载后保留。Mac 使用系统 WebKit。
+两个 Windows 包都兼容 x64 和 ARM64，无需另选处理器型号。Windows 11 24H2 及以上的 ARM 电脑可原生运行。[查看安装、全屏、还原和卸载测试记录](https://github.com/junforge-dev/Zhiye/actions/runs/49960843208)。
+
+- 运行需要 .NET Framework 4.8 或更高版本和 Microsoft Edge WebView2。若缺少 WebView2，请从[微软官方下载页](https://developer.microsoft.com/microsoft-edge/webview2/#download-section)安装 Evergreen 运行时。
+- 按 **F11** 进入或退出全屏，也可按 **Esc** 恢复原窗口。打开菜单、页内查找或图片预览时，**Esc** 优先关闭浮层。
+- 安装版和免安装版共用 `%LOCALAPPDATA%\Zhiye` 下的偏好、示例副本和 WebView2 数据。卸载会保留这些数据。
+
+</details>
 
 <details>
 <summary>核对下载来源与 SHA-256</summary>
@@ -67,27 +68,43 @@ shasum -a 256 Zhiye-1.5.1-macOS-arm64.dmg
 
 [![输入「旧车票」，点击匹配片段后在笔记中定位和高亮](docs/images/search.png)](docs/images/search.png)
 
-**文件操作**　右键单击另一篇笔记，可收藏、用 Typora 打开 Markdown，或在系统文件管理器里定位。Mac 也支持按住 Control 单击。按 Esc 或点菜单外只会关闭菜单，保留正在阅读的文章。[Mac 右键菜单](docs/images/context.png) · [Windows 右键菜单](docs/images/windows-context.png)
+**文件操作**　右键单击另一篇笔记，可收藏、用 Typora 打开 Markdown，或在系统文件管理器里定位。Mac 也支持按住 Control 单击。当前源码版可点「复制文件路径」，把这篇笔记的完整路径粘贴到编辑器或终端。按 Esc 或点菜单外只会关闭菜单，保留正在阅读的文章。[Mac 右键菜单](docs/images/context.png) · [Windows 右键菜单](docs/images/windows-context.png)
 
 **搜索范围**　文件名搜索包括路径和 HTML 文件名。正文搜索仅按需读取当前库中可见的 Markdown 源文件，不区分大小写，最多显示 200 篇，关键词最长 128 个字符。链接地址和标记语法等内容在排版后可能不可见，这时会提示原文匹配。搜索不建立磁盘全文索引。
 
 **本机记录**　阅读记录独立于笔记文件，按库分别保存在 Mac 的 `~/Library/Application Support/local.zhiye.paperreader/Reading` 或 Windows 的 `%LOCALAPPDATA%\Zhiye\Reading`。记录包含相对路径、滚动位置与段落指纹，不保存正文或搜索词。隐藏目录后，对应笔记暂时从列表中隐藏。点击「最近」底部的清空按钮，可以清除此库的最近记录和续读位置，并保留收藏。
 
-## 分享单篇笔记（Mac 1.17.1 本地构建）
+## 分享单篇笔记
 
-点击右上角「分享为网页」，从齿轮设置服务地址和发布令牌。令牌按地址保存在 Mac 钥匙串中。访问密码是给读者的，和发布令牌分开。
+Mac 1.17.1 可以把当前笔记发布为网页，读者用浏览器就能打开。**只有点击「创建链接」或「更新原链接」才会上传内容。** 日常阅读、保存和刷新不会同步到网页。
 
-请先在本地核对正文和配图，检查是否有隐私信息。左侧文件菜单可复制文件的完整路径。分享面板显示图片数量，发布按钮会标明动画数量。选择有效期，按需设密码，再点「创建链接」。不设密码时任何拿到链接的人都能阅读。请只向可信服务发布。
+1. **首次设置。** 打开右上角「分享为网页」→「分享设置」，填写可信的[分享服务](share/README.md)地址和发布令牌。令牌保存在 Mac 钥匙串，能管理该服务的分享，请勿发给读者。
+2. **发布。** 确认网页标题、图片和动画数量，选择 1 天、7 天、30 天或长期。可设置访问密码。留空时，任何拿到新链接的人都能阅读。
+3. **发给读者。** 点击「创建链接」，复制链接或展示二维码。读者可以在网页中调整排版、浏览目录、放大图表，点击「运行」体验交互演示。
 
-分享面板重新读取磁盘上的当前笔记。打开、浏览、修改文件或刷新笔记不会发布内容。发布后可复制链接、在浏览器打开或显示二维码。再次打开同一篇，点「更新原链接」才会替换网页并重算有效期。更新时留空保留密码，勾选移除才会取消密码。
+> [!IMPORTANT]
+> Mac 1.17.1 **默认包含交互内容**。发布按钮会标明动画数量或「交互网页」。演示的 HTML、脚本和隐藏数据会一同发送，服务管理员可以读取。请先移除密钥、个人信息和不希望公开的内容。若只想分享文字和插图，可另存一份去掉演示的 Markdown。
 
-点「已分享」从服务获取列表，可复制、打开或撤销。撤销后原链接失效，不影响本地文件，也无法删除收件人已保存的副本。移动或改名的笔记视为新笔记，原网页可在列表撤销。
+| 笔记内容 | 网页上的效果 |
+| --- | --- |
+| 数学公式、Mermaid | 直接排版公式和图表。常用的 `flow`、`sequence` 写法会转换为 Mermaid |
+| Markdown 中的本地图片 | 附带笔记库内直接引用的 PNG、JPEG、GIF、WebP 和静态 SVG。动图只取静态帧 |
+| `zhiye-demo` 和本地 HTML 演示附件 | 在原位置显示演示卡，保留自定义标题。读者点击后在隔离窗口运行 |
+| 独立 HTML 文件 | 先显示禁用脚本的预览。交互需要自包含，不能依赖外部脚本、联网请求或其他本地文件 |
+| 其他笔记、纸页批注、复习记录 | 留在本机。不会沿普通笔记链接上传整库 |
 
-公式与 Mermaid 图表随正文分享，常见 flow 和 sequence 图会转换为 Mermaid。动态图片只取静态帧。批注、复习数据和其他笔记留在本机。仅附带当前笔记库中直接引用的 PNG、JPEG、GIF、WebP 和静态 SVG 图片，单图不超过 8 MB。位图会重新编码，长边最多 4096 像素。SVG 保留矢量图形和文字，过滤脚本、外部引用及不支持的样式。需要重新读取修改后的正文时，关闭并重新打开分享面板。
+**更新原链接。** 保存修改后重新打开分享面板，点击「更新原链接」。网址保持不变，有效期重新计算。密码留空会保留原密码，勾选「更新时移除原密码」才会取消。
 
-创建或更新时默认包含纸页识别的内嵌动画、本地 HTML 演示附件和独立 HTML 网页。只有点击发布后才会发送。交互内容可能含隐藏数据，请确认可以分享。读者点击「运行」后在隔离环境中打开。只支持自包含演示，不递归发送其他本地文件。
+**撤销分享。** 在「已分享」里撤销后，链接和二维码失效，本地文件不变。读者已另存的副本无法收回。笔记移动或改名后会被视为新笔记，旧链接仍可在列表里撤销。
 
-## 给正文做标注（Mac 1.13.2 本地构建）
+<details>
+<summary>图片、动画和文件大小限制</summary>
+
+每篇最多 120 张图片和 24 段演示。单图上限 8 MiB，图片合计上限 24 MiB，正文含交互内容最多 4 MiB。整个请求包含编码后的图片，最多 32 MiB。位图会重新编码，长边最多 4096 像素。SVG 保留矢量图形和文字，过滤脚本、外部引用和不支持的样式。
+
+</details>
+
+## 给正文做标注
 
 在 Markdown 里选中文字后，点浮动工具栏里的图标。将指针停在图标上可查看名称和快捷键。也可以按 **⌘1** 高亮、**⌘2** 下划线、**⌘3** 波浪线、**⌘4** 写批注。写好后按 **⌘ ↵** 保存。
 
@@ -102,7 +119,9 @@ shasum -a 256 Zhiye-1.5.1-macOS-arm64.dmg
 - **整库搬家。** 在同一台 Mac 打开新目录，选「文件 → 学习数据 → 从旧笔记库迁移」，核对后再合并。批注和收藏按库隔离，复制一份笔记不会自动带走私密批注。
 - **备份。** 「文件 → 学习数据 → 备份学习数据」生成 `.zhiyedata`，包含当前库标注、私人摘录、收藏和续读，以及全部本机复习和进度。请单独复制笔记与附件。在新 Mac 打开对应笔记库后选「从备份恢复」。同 ID 保留本机修改。新设备需自行开启提醒。误操作可从该菜单撤销上次合并，已重新编辑的导入标注或更新的复习进度会受到保护。
 
-## 给自己出几道题（Mac 1.13.2 本地构建）
+## 用问题复习
+
+每条复习可以只有一个标题，也可以加几个问题、选一篇参考笔记。关联只用于打开整篇笔记，修改正文时无需同步修改问题。
 
 点已有标注，选「添加到复习 → 用批注作问题」。内容只复制一次，标题、问题和可选笔记都能单独修改。复习时选中问题里的关键词，点「查所选」可进入关联的 Markdown 查找，关联不可用时会查询笔记库。
 
@@ -193,7 +212,11 @@ flowchart LR
 
 支持 [Markdown 表情短码](https://support.typora.io/Markdown-Reference/)（如 `:smile:`）。可在开头的 YAML 区写 [`typora-root-url`](https://support.typora.io/Images/#relative-path-to-certain-folder) 指定本地图片根目录，例如 `typora-root-url: ../资源` 会让 `![图](/图.png)` 指向 `../资源/图.png`。相对于笔记的 `./` 和 `../` 路径保持原样。实际资源需要在当前笔记库内。
 
-### 引用本地 HTML 附件（Mac 1.10.0 本地构建）
+## 在笔记里插入交互演示
+
+已有独立 HTML 文件时，可以直接引用附件。如果希望把文字和演示放在同一个文件里，使用 `zhiye-demo` 代码块。两种写法都能继续用 Typora 编辑。
+
+### 引用本地 HTML 附件
 
 可以直接在两段 Markdown 之间写一个本地 `iframe`。使用相对路径，单独成段，前后留空行。参考[图表与本地演示](guides/图表与本地演示.md)及[附件版 AI 提示词](guides/给%20AI%20的提示词-HTML%20附件.txt)。
 
@@ -206,9 +229,9 @@ flowchart LR
 - 可以在 `iframe` 下方保留一条指向相同文件的备用链接。纸页识别出本地演示后，会省去紧随其后的单独链接或仅含该链接的引用段。带正文的链接、不同目标、带不同锚点或参数的链接仍会显示。原笔记和其他阅读器不受影响。
 - 一个附件应自带所需的脚本、样式与图形。推荐内联 SVG、Canvas 和 data 图片。远程网页、`srcdoc`、侧载脚本、样式表、网络请求、嵌套网页与访问其他笔记均受限。页面可通过 `prefers-color-scheme` 适配外观。原标签的权限和事件处理器不会带入阅读器。
 
-### 在单个 Markdown 文件中穿插交互演示（Mac）
+### 把演示写进 Markdown
 
-在纸页里打开 [波形与延迟.md](guides/波形与延迟.md) 所在的文件夹。确认代码可信后，点「运行」并把额外延迟从 1 ms 调到 0，再调到 2 ms。图和滑块直接出现在两段文字之间。普通的 `html` 代码块仍然显示源码。此功能从 Mac 1.7.0 源码构建开始支持。
+在纸页里打开 [波形与延迟.md](guides/波形与延迟.md) 所在的文件夹。确认代码可信后，点「运行」并把额外延迟从 1 ms 调到 0，再调到 2 ms。图和滑块直接出现在两段文字之间。普通的 `html` 代码块仍然显示源码。
 
 想自己写时，在纸页中选「编辑 → 复制交互演示模板」，在 Typora 源代码模式中粘贴并保存。也可以使用[给 AI 的提示词](guides/给%20AI%20的提示词.txt)或[完整模板](guides/交互演示模板.md)。只需要这一份 `.md`，无需转换。最简单的例子是一个计数器。
 
@@ -231,13 +254,13 @@ flowchart LR
 - 每段单独运行，可停止、重新运行或放大。按 **Esc** 从放大视图返回。选择「运行本篇全部」后，靠近阅读位置的演示才加载。正文与演示标题可用页内查找，笔记库搜索仍按 Markdown 原文件匹配。
 - 隔离窗口限制外部资源、联网及对笔记的访问。只运行可信代码，脚本仍可能消耗大量计算资源。修改普通文字时尽量保留交互状态。更改演示代码、标题、数量或顺序，以及切换笔记后，需要重新点击运行。
 
-### 阅读离线网页
+## 阅读离线网页
 
 网页和 Markdown 在同一棵文件树中打开。HTML 保留原有样式，可引用笔记库内的本地图片和样式表。默认限制脚本和联网资源。只有在信任网页来源时才临时启用交互，切换或重载后会恢复默认限制。依赖在线接口、浏览器存储或外部服务的页面可能无法完整显示。
 
 [![纸页内预览带本地样式表的 HTML 收藏](docs/images/html.png)](docs/images/html.png)
 
-### Windows 阅读界面
+## Windows 阅读界面
 
 [![Windows 版纸页，左侧带搜索框的文件树和右侧 Markdown 正文](docs/images/windows.png)](docs/images/windows.png)
 
@@ -262,13 +285,25 @@ Windows 版可直接点右上角的图钉固定标题栏。笔记和图片建议
 | 在资源管理器或访达中显示 | Ctrl+J | ⌘ J |
 | 阅读排版 | Ctrl+, | ⌘ , |
 | 关闭临时面板 | Esc | Esc |
-| 添加复习（Mac 1.10.0） | — | ⇧ ⌘ N |
+| 高亮 / 下划线 / 波浪线 / 批注 | — | ⌘1 / ⌘2 / ⌘3 / ⌘4 |
+| 撤销 / 重做标注 | — | ⌘Z / ⇧⌘Z |
+| 添加复习 | — | ⇧ ⌘ N |
 | 打开复习或返回阅读 | — | ⇧ ⌘ R |
 | 保存复习表单 | — | ⌘ ↵ |
 
+## 仓库结构
+
+| 目录 | 内容 |
+| --- | --- |
+| [src](src/) | Mac 和 Windows 共用的阅读界面 |
+| [native](native/) | Mac 客户端与钥匙串访问 |
+| [Windows](Windows/) | Windows 客户端与安装脚本 |
+| [share](share/) | ZhiyeShare 分享服务、网页阅读界面与部署脚本 |
+| [docs](docs/) | 项目主页和截图 |
+
 ## 从源码构建
 
-两端共用 React、TypeScript 和 Vite 阅读界面。安装 Node.js 24 和 npm，然后在终端执行以下命令。
+两端共用 React、TypeScript 和 Vite 阅读界面。安装 Node.js 24.18 或更高的 24.x 版本和 npm，然后在终端执行以下命令。
 
 ```sh
 git clone https://github.com/junforge-dev/Zhiye.git
@@ -288,13 +323,24 @@ pwsh -File Windows/build.ps1
 
 ### Mac
 
-准备 Apple 芯片的 Mac、Xcode 或命令行工具。原生窗口和文件访问使用 Swift、AppKit 与 WebKit。
+完成上面的依赖安装后，在配备 Apple 芯片的 Mac 上使用 Xcode 或命令行工具构建。原生窗口和文件访问使用 Swift、AppKit 与 WebKit。
 
 ```sh
 ./script/build_and_run.sh --build
 ```
 
-应用生成在 `dist/纸页.app`。运行 `./script/create_dmg.sh` 生成 DMG 和校验文件。新安装包通过验证后，脚本会将 `dist` 内同架构的纸页旧版 DMG 移入废纸篓，只保留最新版。网页源码位于 `docs`。随应用分发的第三方许可说明位于 `Contents/Resources/ThirdPartyNotices.txt`。
+应用生成在 `dist/纸页.app`。运行 `./script/create_dmg.sh` 生成 DMG 和校验文件。新安装包通过验证后，脚本会将 `dist` 内同架构的纸页旧版 DMG 移入废纸篓，只保留最新版。随应用分发的第三方许可说明位于 `Contents/Resources/ThirdPartyNotices.txt`。
+
+### 本机预览分享网页
+
+从仓库根目录运行以下命令。预览使用内存数据库和示例笔记，无需正式发布令牌。打开终端输出的链接即可查看网页，按 **Ctrl+C** 停止。
+
+```sh
+npm --prefix share ci --ignore-scripts
+npm --prefix share run preview
+```
+
+项目介绍页位于 [docs](docs/)，分享阅读页位于 [share](share/)。部署、接口和测试方法见[分享服务说明](share/README.md)。
 
 <details>
 <summary>代码结构和回归测试</summary>
