@@ -2,8 +2,123 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import MarkdownIt from 'markdown-it'
 import mermaid from 'mermaid'
+import katex from 'katex'
+import { inlineMath, delimitedMath } from '../src/inlineMath.ts'
 import { diagramBlock, diagramSource } from '../src/diagramSyntax.ts'
 import { typoraRoot, localImageSource } from '../src/localLinks.ts'
+
+test('typesets complete expressions but preserves the distinction between abs and norm', () => {
+  for (const expression of ['|x|', '∣Δx∣', '|x − y|', '|a − b| ≤ 1 mm', '|f(x) - f(y)|']) {
+    assert.match(inlineMath(expression), /\\lvert .* \\right\\rvert/)
+  }
+  for (const expression of ['‖x‖', '∥x∥', '||x||₂', '‖M⁻¹ · e_axis‖']) {
+    assert.match(inlineMath(expression), /\\lVert .* \\right\\rVert/)
+  }
+  assert.equal(inlineMath('M⁻¹'), 'M^{-1}')
+  assert.equal(inlineMath('M^{-1}'), 'M^{-1}')
+  assert.equal(inlineMath('x² + y² = r²'), 'x^{2} + y^{2} = r^{2}')
+  assert.equal(inlineMath('x₁²'), 'x_{1}^{2}')
+  assert.equal(inlineMath('0.5×0.5×5 mm'), '0.5 \\times 0.5 \\times 5\\,\\mathrm{mm}')
+  const directions = inlineMath('‖C‖/‖R‖/‖K‖')
+  assert.equal(directions.split('/').length, 3)
+  assert.doesNotMatch(directions, /frac/)
+  const spacing = inlineMath('targetSpacingMm = 1 / ‖M⁻¹ · e_axis‖')
+  assert.match(spacing, /\\mathrm\{targetSpacingMm\} = \\dfrac\{1\}/)
+  assert.match(spacing, /M\^\{-1\} \\cdot e_\{\\mathrm\{axis\}\}/)
+})
+
+test('generated math is valid offline KaTeX, with plain units and bounded scripts', () => {
+  for (const expression of [
+    '‖M⁻¹ · e_axis‖',
+    '∥C∥/∥R∥/∥K∥',
+    '||x||_2',
+    '|Δx|',
+    '√(x² + y²)',
+    '∣x−y∣',
+    'targetSpacingMm = 1 / ‖M⁻¹ · e_axis‖',
+    'intervals = min(2047, ceil(lengthMm / targetSpacingMm))',
+    '0.5×0.5×5 mm',
+    '2 mm',
+    '1.5 T',
+    '100 μm',
+    'mm/格',
+    'x₁²',
+    '10⁻³',
+    'x₁ ≤ x₂',
+  ]) {
+    const tex = inlineMath(expression)
+    assert.ok(tex, expression)
+    const html = katex.renderToString(tex, { trust: false, throwOnError: true, strict: 'ignore' })
+    assert.match(html, /class="katex-html"/)
+    assert.doesNotMatch(html, /katex-error|<iframe|<script/)
+  }
+})
+
+test('code, paths, shell pipes, malformed input and oversized snippets stay literal', () => {
+  for (const input of [
+    '0',
+    'lengthMm',
+    'createGridAxis',
+    'a = b',
+    'a+b',
+    'x^2',
+    'x_2',
+    'foo_bar',
+    'a/b',
+    'M--1',
+    'cat file | grep abc',
+    'echo || exit 1',
+    'a | b | c',
+    'a || b',
+    '||',
+    '| |',
+    'a | b',
+    'x |= y',
+    '||x|',
+    '‖x|',
+    'M⁻',
+    'a^^-1',
+    'a²²^2',
+    'a²;',
+    '|x| |y|',
+    '|x| && y',
+    '|x|//y',
+    '/tmp/‖x‖',
+    'fn(1 mm)',
+    'file-1 mm.png',
+    'M⁻¹ + not a formula',
+    '|foo.bar|',
+    '12 am',
+    '`|x|`',
+    '|<img src=x>|',
+    '\\href{javascript:1}{|x|}',
+    '|x\\text{w}|',
+    '|a\nb|',
+    '|' + 'x'.repeat(181) + '|',
+    '|' + '('.repeat(15) + 'x' + ')'.repeat(15) + '|',
+  ])
+    assert.equal(inlineMath(input), undefined, input)
+})
+
+test('TeX delimiters are bounded, preserve escaped labels, and do not eat the next phrase', () => {
+  const inline = '误差 \\(|x-y|\\) 和阈值'
+  const hit = delimitedMath(inline, 3, inline.length)
+  assert.equal(hit.content, '|x-y|')
+  assert.equal(hit.display, false)
+  assert.equal(inline.slice(hit.next), ' 和阈值')
+  const block = '\\[\n\\frac{a}{b}\n\\]'
+  assert.equal(delimitedMath(block, 0, block.length).display, true)
+  for (const input of [
+    '\\[链接\\]',
+    '\\[a+b\\](url)',
+    '\\(示例\\)',
+    '\\(a=b',
+    '\\(x^2\n\\)',
+    '\\(`x^2`\\)',
+    '\\[\\[a+b\\]',
+  ])
+    assert.equal(delimitedMath(input, 0, input.length), undefined, input)
+})
 
 const md = new MarkdownIt()
 function charts(input) {

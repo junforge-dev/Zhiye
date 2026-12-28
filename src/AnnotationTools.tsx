@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, Copy, ListPlus, MessageSquareText, ScanText, Trash2, X } from 'lucide-react'
 import { native } from './model'
+import { shiftShortcut, windows } from './platform'
 import { InkIcon, styleNames } from './AnnotationPanel'
 import { watchInkLayout } from './AnnotationLayer'
 import { type Placement, type SelectionTarget } from './annotationDom'
@@ -393,10 +394,10 @@ export function AnnotationTools({
                 className={'ink-action ink-set-' + key}
                 title={
                   (key === 'comment' && mark?.note && !writing ? '编辑批注' : styleNames[key]) +
-                  '  ⌘' +
+                  (windows ? '  Ctrl+' : '  ⌘') +
                   (index + 1)
                 }
-                aria-keyshortcuts={'Meta+' + (index + 1)}
+                aria-keyshortcuts={(windows ? 'Control+' : 'Meta+') + (index + 1)}
                 aria-label={
                   key === 'comment' && mark?.note && !writing ? '编辑批注' : styleNames[key]
                 }
@@ -412,18 +413,18 @@ export function AnnotationTools({
             <>
               <i aria-hidden="true" />
               <button
-                title="复制文字  ⌘ C"
+                title={windows ? '复制文字  Ctrl+C' : '复制文字  ⌘ C'}
                 aria-label="复制文字"
-                aria-keyshortcuts="Meta+C"
+                aria-keyshortcuts={windows ? 'Control+C' : 'Meta+C'}
                 onClick={copy}
               >
                 <Copy />
               </button>
               {remember && (
                 <button
-                  title="添加到复习  ⇧ ⌘ N"
+                  title={'添加到复习  ' + shiftShortcut('N')}
                   aria-label="添加到复习"
-                  aria-keyshortcuts="Shift+Meta+N"
+                  aria-keyshortcuts={windows ? 'Control+Shift+N' : 'Shift+Meta+N'}
                   className="remember-selection"
                   onClick={() => {
                     close()
@@ -483,7 +484,9 @@ export function AnnotationTools({
               }}
             />
             <div>
-              <span>{stale ? '笔记已更新，草稿已保留' : '⌘ ↵ 保存'}</span>
+              <span>
+                {stale ? '笔记已更新，草稿已保留' : windows ? 'Ctrl+Enter 保存' : '⌘ ↵ 保存'}
+              </span>
               {stale ? (
                 <button onClick={() => reselect(draft)}>重新选择原文</button>
               ) : (

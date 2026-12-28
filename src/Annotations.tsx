@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom'
 import { AnnotationLayer, SelectionLayer, markAt } from './AnnotationLayer'
 import { ScanText, Redo2, Undo2, X } from 'lucide-react'
 import { native } from './model'
+import { navigateReading } from './Reader'
 import { windows } from './platform'
 import type { Annotation, InkStyle } from './annotationCore'
 import {
@@ -18,7 +19,7 @@ import {
 import { AnnotationTools, MarginNotes, type ToolTarget } from './AnnotationTools'
 import type { AnnotationPanel } from './AnnotationPanel'
 
-export const supportsAnnotations = !windows && window.paperAnnotations === true
+export const supportsAnnotations = window.paperAnnotations === true
 type HistoryState = { undo: boolean; redo: boolean }
 const noHistory: HistoryState = { undo: false, redo: false }
 const commands = ['highlight', 'underline', 'wave', 'comment']
@@ -116,7 +117,9 @@ export function Annotations({
         }
         const scroller = element.closest<HTMLElement>('.scroller')
         if (scroller && (r.top < 72 || r.bottom > innerHeight - 40))
-          scroller.scrollTop += r.top - innerHeight * 0.38
+          navigateReading(scroller, () => {
+            scroller.scrollTop += r.top - innerHeight * 0.38
+          })
       }
       open({ entry, range: clicked, text: entry.item.quote })
     },
@@ -447,15 +450,18 @@ export function Annotations({
         stop()
         return
       }
-      if (!e.metaKey || e.altKey || e.ctrlKey || editing()) return
+      if (e.altKey || (windows ? !e.ctrlKey || e.metaKey : !e.metaKey || e.ctrlKey) || editing()) return
+      const key = e.key.toLowerCase()
       const action =
-        e.key.toLowerCase() === 'z'
-          ? e.shiftKey
-            ? 'redo'
-            : 'undo'
-          : !e.shiftKey && /^[1-4]$/.test(e.key)
-            ? commands[Number(e.key) - 1]
-            : ''
+        windows && key === 'y' && !e.shiftKey
+          ? 'redo'
+          : key === 'z'
+            ? e.shiftKey
+              ? 'redo'
+              : 'undo'
+            : !e.shiftKey && /^[1-4]$/.test(key)
+              ? commands[Number(key) - 1]
+              : ''
       if (!action) return
       e.preventDefault()
       e.stopImmediatePropagation()

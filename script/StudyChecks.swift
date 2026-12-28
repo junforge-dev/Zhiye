@@ -60,7 +60,8 @@ struct StudyChecks {
       ReviewData.Item(
         id: UUID().uuidString, title: "为什么会延迟？", created: 200, due: "2027-01-03",
         step: 3, last: "2026-12-10", rating: "clear", deferred: nil, paused: false,
-        link: library.map { .init(library: $0, path: path) }, questions: ["问题一", "问题二"])
+        link: library.map { .init(library: $0, path: path) }, questions: ["问题一", "问题二"],
+        past: [.init(day: "2026-11-26", rating: "clear"), .init(day: "2026-11-24", rating: "uncertain")])
     }
     let other = String(repeating: "d", count: 64)
     let items = [topic(source.key), topic(nil), topic(other)]

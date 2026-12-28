@@ -1,0 +1,43 @@
+.app > .footnote-peek,
+body > .footnote-peek {
+  position: fixed;
+  z-index: 90;
+  width: min(21rem, 100vw - 24px);
+  max-height: min(38vh, 16rem);
+  overflow: hidden;
+  padding: 12px 16px 14px;
+  background: var(--raised);
+  color: var(--text);
+  font: 14px/1.65 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  letter-spacing: .015em;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  box-shadow: 0 10px 38px #1818321c, 0 2px 6px #1315290d;
+  user-select: none;
+  pointer-events: none;
+}
+.footnote-peek > strong {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  margin-bottom: 3px;
+}
+.footnote-peek > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+  overflow: hidden;
+}
+.article sup.footnote-ref a {
+  padding-block: .3em;
+  border-radius: .3em;
+  color: var(--link, var(--accent));
+  font-weight: 550;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+.article sup.footnote-ref a:is(:hover, :focus-visible) {
+  background-color: var(--selected);
+  box-shadow: 0 0 0 2px var(--selected);
+}

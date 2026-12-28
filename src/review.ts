@@ -1,6 +1,7 @@
 // A review is a standalone prompt. A whole-note shortcut is optional and
 // never affects the schedule. All due dates are local civil days.
 export type Rating = 'again' | 'uncertain' | 'clear'
+export type ReviewResult = { day: string; rating: Rating }
 export type NoteLink = { library: string; path: string }
 export type Topic = {
   link?: NoteLink
@@ -10,8 +11,13 @@ export type Topic = {
   created: number
   due: string
   step: number
+  // The 6th clear rating starts maintenance. step itself stays capped at 5
+  // so older desktop versions can read the same file.
+  maintenance?: boolean
   last?: string
   rating?: Rating
+  // Most recent first. The latest result stays in last/rating for older versions.
+  past?: ReviewResult[]
   deferred?: string
   paused: boolean
 }
@@ -34,7 +40,8 @@ export const labels: Record<Rating, string> = {
   clear: '能讲清',
 }
 export const grades = Object.keys(labels) as Rating[]
-const intervals = [3, 7, 14, 30, 60, 90]
+export const intervals = [3, 7, 14, 30, 60, 90] as const
+const historyLimit = 90
 const pad = (n: number) => String(n).padStart(2, '0')
 
 export function localDay(date = new Date()) {
@@ -56,20 +63,72 @@ export function stamp(day: string, today: string) {
 }
 export function shortDate(day: string, today: string) {
   const gap = daysBetween(today, day)
-  return gap === 0
+  return gap <= 0
     ? '今天'
     : gap === 1
       ? '明天'
       : gap === 2
         ? '后天'
-        : gap < 0
-          ? '已过 ' + -gap + ' 天'
-          : `${Number(day.slice(5, 7))}/${Number(day.slice(8))}`
+        : `${Number(day.slice(5, 7))}/${Number(day.slice(8))}`
 }
-export function interval(topic: Topic, rating: Rating) {
+export function interval(topic: Pick<Topic, 'step'>, rating: Rating) {
   if (rating === 'again') return 1
   if (rating === 'uncertain') return 2
   return intervals[Math.min(topic.step, intervals.length - 1)]
+}
+
+export function gradeOptions(topic: Pick<Topic, 'step'>, on: string) {
+  return grades.map((rating) => {
+    const gap = interval(topic, rating)
+    return { rating, gap, date: addDays(on, gap) }
+  })
+}
+
+export function reviewHistory(topic: Topic): ReviewResult[] {
+  if (!topic.last || !topic.rating) return []
+  return [{ day: topic.last, rating: topic.rating }, ...(topic.past ?? [])]
+}
+
+function inMaintenance(topic: Topic) {
+  if (topic.step !== intervals.length - 1 || topic.rating !== 'clear' || !topic.last) return false
+  if (topic.maintenance !== undefined) return topic.maintenance
+  // A legacy topic may have no detailed history. A 90-day interval or six
+  // consecutive saved successes are enough to identify the long-term phase.
+  const recent = reviewHistory(topic).slice(0, intervals.length)
+  return (
+    daysBetween(topic.last, topic.due) === intervals.at(-1) ||
+    (recent.length === intervals.length && recent.every(({ rating }) => rating === 'clear'))
+  )
+}
+
+export function reviewPath(topic: Topic | undefined, today: string) {
+  const completed = topic && inMaintenance(topic) ? intervals.length : (topic?.step ?? 0)
+  const on = topic && !topic.paused ? (topic.due <= today ? today : topic.due) : undefined
+  let forecast = on
+  const rounds = intervals.map((gap, index) => {
+    const done = index < completed
+    const current = !!on && index === completed
+    // Only "on" is a confirmed appointment. Following dates are hypothetical
+    // if every future answer is clear, and are never indexed by the calendar.
+    const date = done ? undefined : forecast
+    if (date) forecast = addDays(date, gap)
+    return { round: index + 1, done, current, date, gap }
+  })
+  return { completed, on, rounds, remaining: rounds.length - completed }
+}
+
+// Calendar arithmetic uses the civil date string, never a converted local midnight.
+export function monthGrid(day: string) {
+  const first = day.slice(0, 8) + '01'
+  const start = (new Date(first).getUTCDay() + 6) % 7
+  return Array.from({ length: 42 }, (_, i) => addDays(first, i - start))
+}
+
+export function moveMonth(day: string, offset: number) {
+  const start = new Date(day.slice(0, 8) + '01')
+  start.setUTCMonth(start.getUTCMonth() + offset + 1, 0)
+  start.setUTCDate(Math.min(start.getUTCDate(), Number(day.slice(8))))
+  return start.toISOString().slice(0, 10)
 }
 
 function priority(item: Topic) {
@@ -93,6 +152,37 @@ export function groupReviews(items: Topic[], today: string) {
   future.sort((a, b) => a.due.localeCompare(b.due))
   return { due, future, paused, done, deferred, total: done + due.length + deferred }
 }
+export type ReviewDay = {
+  pending: Topic[]
+  completed: { topic: Topic; rating: Rating }[]
+}
+
+// Only the next scheduled review is certain. Older missed dates belong to today's
+// queue, never to the completed log. Same-day reopens follow groupReviews' count.
+export function indexReviewDays(groups: ReturnType<typeof groupReviews>, today: string) {
+  const days = new Map<string, ReviewDay>()
+  function bucket(day: string) {
+    let entry = days.get(day)
+    if (!entry) {
+      entry = { pending: [], completed: [] }
+      days.set(day, entry)
+    }
+    return entry
+  }
+  for (const group of [groups.due, groups.future, groups.paused]) {
+    for (const topic of group) {
+      const ready = !topic.paused && topic.due <= today
+      if (!topic.paused) bucket(ready ? today : topic.due).pending.push(topic)
+      if (!topic.last) continue
+      for (const { day, rating } of reviewHistory(topic)) {
+        if (day > today || (day === today && ready)) continue
+        bucket(day).completed.push({ topic, rating })
+      }
+    }
+  }
+  return days
+}
+
 export function rationale(topic: Topic, today: string) {
   if (topic.paused) return '已暂停复习'
   if (topic.due > today)
@@ -106,11 +196,7 @@ export function rationale(topic: Topic, today: string) {
     : topic.rating === 'clear'
       ? when + '已能讲清'
       : when + labels[topic.rating]
-  return topic.due < today
-    ? reason + ' · 已过期 ' + daysBetween(topic.due, today) + ' 天'
-    : topic.deferred
-      ? reason + ' · 从上次推迟到今天'
-      : reason
+  return reason
 }
 
 export const maxTitle = 240
@@ -166,20 +252,29 @@ export function editTopic(
   const index = items.indexOf(item)
   if (index === -1) throw new Error('清单已更新，请重新选择')
   const next: Topic = { ...item }
+  if (inMaintenance(item)) next.maintenance = true
   let message: string
   const ready = !item.paused && item.due <= today
   switch (action.kind) {
     case 'grade':
-      if (!ready) throw new Error('这条重点还没有到期')
+      if (!ready) throw new Error('这条重点已安排在之后复习')
+      // Only a real self-assessment creates a record. If today's topic is
+      // reviewed again, keep the final result for this date, even after travel.
+      if (item.last && item.last !== today) {
+        const past = reviewHistory(item).filter((entry) => entry.day !== today)
+        next.past = past.slice(0, historyLimit - 1)
+      }
       next.last = today
       next.rating = action.rating
       next.due = addDays(today, interval(item, action.rating))
       next.step = action.rating === 'clear' ? Math.min(item.step + 1, intervals.length - 1) : 0
+      if (action.rating === 'clear' && item.step === intervals.length - 1) next.maintenance = true
+      else delete next.maintenance
       delete next.deferred
       message = labels[action.rating] + ' · ' + stamp(next.due, today) + ' 再复习'
       break
     case 'defer':
-      if (!ready) throw new Error('这条重点还没有到期')
+      if (!ready) throw new Error('这条重点已安排在之后复习')
       next.due = addDays(today, 1)
       next.deferred = today
       message = '已推迟到明天，保留复习进度'

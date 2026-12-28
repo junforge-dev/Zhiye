@@ -53,6 +53,17 @@
   padding: 0.48em 1.18em;
   min-width: 5.8em;
 }
+@container reading (max-width: 640px) {
+  /* Leave room for four Chinese characters, even with a user-selected font. */
+  [data-annotations] .article :is(th, td) {
+    padding: 0.56em 0.62em;
+    min-width: 5.46em;
+    letter-spacing: normal;
+  }
+  .article th {
+    text-wrap: balance;
+  }
+}
 @container reading (min-width: 900px) {
   [data-annotations] .article {
     padding-top: 2.36em;

@@ -17,10 +17,12 @@ import {
   loadReading,
   markVisit,
   maxFavorites,
-  newPathForNote,
+  moveCandidate,
   type Reading,
 } from './reading'
 import { FindPanel } from './Find'
+import { snapshots } from './annotationDom'
+import type { Revision } from './changes'
 import { Annotations, supportsAnnotations } from './Annotations'
 import type { AnnotationPanel } from './AnnotationPanel'
 import demoTemplate from '../guides/交互演示模板.md?raw'
@@ -39,7 +41,23 @@ import {
   ReadingPanel,
   ClearRecent,
 } from './Controls'
-import { Reader, NoNotes, jump, keepReadingPosition, savePlace, type ReadReceipt } from './Reader'
+import {
+  Reader,
+  NoNotes,
+  jump,
+  keepReadingPosition,
+  returnToPlace,
+  savePlace,
+  type ReadReceipt,
+} from './Reader'
+import {
+  addVisit,
+  rebaseVisits,
+  recordDetour,
+  trailTarget,
+  type Detour,
+  type Trail,
+} from './readingTrail'
 import { useRoomForOutline, useTitlebar } from './Layout'
 import {
   native,
@@ -62,24 +80,19 @@ import 'katex/dist/katex.min.css'
 import './ui.css'
 import './article.css'
 import './review.css'
+import './reviewPlan.css'
 import './annotations.css'
 import './readingTheme.css'
 
 const narrow = window.matchMedia('(max-width: 840px)')
 const dark = window.matchMedia('(prefers-color-scheme: dark)')
 type Vault = { data: Library; idx: Index }
-type Trail = { pages: Page[]; at: number }
 type ScanReceipt = { count: number; missing?: boolean; failed?: boolean; skipped?: number }
 type Refresh = { tree?: ScanReceipt; note?: ReadReceipt }
 
 // Keep filtered entries for later, but never enable a command with no reachable note.
-function historyTarget({ pages, at }: Trail, idx: Index | undefined, step: -1 | 1) {
-  if (!idx) return -1
-  for (let i = at + step; pages[i]; i += step) {
-    const name = idx.names.get(normalized(pages[i].path))
-    if (name && name !== pages[at]?.path) return i
-  }
-  return -1
+function historyTarget(trail: Trail, idx: Index | undefined, step: -1 | 1) {
+  return idx ? trailTarget(trail, step, (path) => idx.byPath.get(path)?.path) : -1
 }
 const waitingIndex = indexNotes({ files: [], demo: false })
 const initial: Page = { path: '' }
@@ -88,6 +101,7 @@ function Paper() {
   const [vault, setVault] = useState<Vault>()
   const [expanded, setExpanded] = useState(() => new Set<string>())
   const [page, setPage] = useState<Page>(initial)
+  const [revision, setRevision] = useState<Revision>()
   const [{ version, force }, setRead] = useState({ version: 0, force: false })
   const [studyRevision, refreshStudy] = useState(0)
   const [reading, setReading] = useState<Reading>(() => loadReading())
@@ -118,6 +132,7 @@ function Paper() {
   const delay = useRef(0)
   const trail = useRef<Trail>({ pages: [], at: -1 })
   const active = useRef<Page>(initial)
+  const waitingForSelection = useRef(false)
   const library = useRef<Vault | undefined>(undefined)
   const turns = useRef(0)
   const data = vault?.data
@@ -257,9 +272,9 @@ function Paper() {
       clearTimeout(scrollTimer.current)
       const { pages, at } = trail.current
       const here = pages[at]
-      if (!here || isHTML(here.path) || here.path !== records.current.recent[0]?.path) return
+      if (!here || isHTML(here.path)) return
       savePlace(here)
-      if (here.position === undefined) return
+      if (here.position === undefined || here.path !== records.current.recent[0]?.path) return
       const [previous, ...others] = records.current.recent
       const next = checkpoint(here)
       if (JSON.stringify(previous) === JSON.stringify(next)) return
@@ -281,10 +296,23 @@ function Paper() {
   )
   useEffect(() => {
     const flush = () => keepPage(true)
+    const detour = (event: Event) => {
+      const detail = (event as CustomEvent<Detour>).detail
+      const inGroup = detail.group && detail.group === trail.current.group
+      if (!recordDetour(trail.current, detail)) return
+      active.current = detail.to
+      // Repeated matches change only the current scroll checkpoint. The
+      // history buttons and the file tree already reflect this visit.
+      if (!inGroup) setPage(detail.to)
+      clearTimeout(scrollTimer.current)
+      scrollTimer.current = window.setTimeout(flush, 260)
+    }
+    document.addEventListener('paper-detour', detour)
     window.addEventListener('blur', flush)
     window.addEventListener('pagehide', flush)
     return () => {
       clearTimeout(scrollTimer.current)
+      document.removeEventListener('paper-detour', detour)
       window.removeEventListener('blur', flush)
       window.removeEventListener('pagehide', flush)
     }
@@ -307,20 +335,17 @@ function Paper() {
     (next: Page, mode: 'new' | 'jump' | 'reset' = 'new') => {
       const history = trail.current
       if (mode === 'new') keepPage(false)
-      if (mode !== 'jump' && next.path && !next.anchor && next.position === undefined) {
+      waitingForSelection.current = false
+      if (mode !== 'jump' && next.path && next.position === undefined) {
         const saved = records.current.recent.find((entry) => entry.path === next.path)
-        if (saved) next = { ...saved }
+        if (saved) next = { ...saved, ...next }
       }
       if (mode === 'reset') {
         history.pages = []
         history.at = -1
       }
-      if (mode !== 'jump' && next.path) {
-        history.pages.length = history.at + 1
-        history.pages.push({ ...next })
-        if (history.pages.length > 100) history.pages.shift()
-        history.at = history.pages.length - 1
-      }
+      history.group = undefined
+      if (mode !== 'jump' && next.path) addVisit(history, next)
       setMenu('none')
       setTrusted(false)
       setOutline([])
@@ -345,10 +370,25 @@ function Paper() {
       const h = trail.current
       const to = h.pages[index]
       if (!to) return
-      const path = library.current?.idx.names.get(normalized(to.path))
+      const path = library.current?.idx.byPath.get(to.path)?.path
       if (!path) return
       keepPage(false)
       h.at = index
+      h.group = undefined
+      if (path === active.current.path && !isHTML(path)) {
+        const dest = { ...to, path, anchor: undefined }
+        if (returnToPlace(dest)) {
+          h.pages[index] = { ...dest }
+          active.current = dest
+          setPage(dest)
+          setMenu('none')
+          storeReading(markVisit(records.current, dest), 'location')
+          return
+        }
+        // Two fast back presses can land in the same note while its first
+        // render is still in flight. Restart that render at the latest target.
+        refreshNote()
+      }
       display(
         {
           ...to,
@@ -358,16 +398,20 @@ function Paper() {
         'jump',
       )
     },
-    [display, keepPage],
+    [display, keepPage, refreshNote, storeReading],
   )
+  const resolveLink = useCallback((path: string) => library.current?.idx.resolveLink(path), [])
   const follow = useCallback(
     (target: Page) => {
       const lib = library.current
       if (!lib) return
-      const path =
-        lib.idx.byPath.get(target.path)?.path || lib.idx.names.get(normalized(target.path))
+      const path = lib.idx.resolveLink(target.path)
       if (!path) {
-        notify('未找到这篇笔记，请检查路径或隐藏目录设置')
+        notify(
+          path === null
+            ? '有多个近似文件名，请检查链接的大小写'
+            : '未找到这篇笔记，请检查路径或隐藏目录设置',
+        )
         return
       }
       if (active.current.path === path) {
@@ -428,14 +472,42 @@ function Paper() {
           setStyle({ ...initialStyle, ...data.style })
           setLayout({ ...initialLayout, ...data.layout })
         }
+        if (same && !current && waitingForSelection.current && kind !== 'change') {
+          setFailure(data.error)
+          receipt = {
+            count: data.files.length,
+            skipped: data.unreadable?.length,
+            failed: !!data.error,
+          }
+          return
+        }
         const preferred = (same && current) || data.last || records.current.recent[0]?.path || ''
-        const existing = idx.byPath.get(preferred)?.path || idx.names.get(normalized(preferred))
+        const existing = idx.byPath.get(preferred)?.path
         const blocked = data.unreadable?.some((p) => current === p || current.startsWith(p + '/'))
-        const moved =
-          !existing && same && current && !blocked && kind !== 'filters' && kind !== 'change'
-            ? (data.movedFrom === current && data.movedTo && idx.byPath.get(data.movedTo)?.path) ||
-              newPathForNote(current, previous.data.files, data.files)
+        const missing =
+          same && current && !blocked && !existing && kind !== 'filters' && kind !== 'change'
+        let moved =
+          missing && data.movedFrom === current && data.movedTo
+            ? idx.byPath.get(data.movedTo)?.path
             : undefined
+        if (missing && !moved && !isHTML(current)) {
+          // An unrelated README can appear in the same scan. Only a native
+          // move or a matching non-empty document can inherit this position.
+          const candidate = moveCandidate(current, previous.data.files, data.files)
+          const article = document.querySelector<HTMLElement>('article[data-ready]')
+          const original = article?.dataset.page === current && snapshots.get(article)?.source
+          if (candidate && original && original.trim()) {
+            const content = await native<string>('read', { path: candidate, id: data.id }).catch(
+              () => undefined,
+            )
+            if (serial !== turns.current) return
+            if (active.current.path !== current) {
+              receipt = { count: data.files.length, skipped: data.unreadable?.length }
+              return
+            }
+            if (content === original) moved = candidate
+          }
+        }
         const retained = existing || moved
         setFailure(data.error)
         receipt = {
@@ -450,12 +522,19 @@ function Paper() {
         if (moved) {
           savePlace(active.current)
           const nextPage = { ...active.current, path: moved, anchor: undefined }
-          if (trail.current.at >= 0) trail.current.pages[trail.current.at] = nextPage
+          rebaseVisits(trail.current, current, moved)
+          if (trail.current.at >= 0) trail.current.pages[trail.current.at] = { ...nextPage }
           display(nextPage, 'jump')
           return
         }
+        if (missing) {
+          display({ path: '' }, 'reset')
+          waitingForSelection.current = true
+          setHidden(false)
+          return
+        }
         if (same && current && !retained) {
-          // A filter or an external deletion removed the current file.
+          // An explicit filter change can move to the previous visible page.
           const prev = historyTarget(trail.current, idx, -1)
           const target = prev >= 0 ? prev : historyTarget(trail.current, idx, 1)
           if (target >= 0) return visitHistory(target)
@@ -595,7 +674,12 @@ function Paper() {
         )
         return
       }
-      if (supportsAnnotations && data && /^study(Backup|Restore|Move|Undo)$/.test(command)) {
+      if (
+        !windows &&
+        supportsAnnotations &&
+        data &&
+        /^study(Backup|Restore|Move|Undo)$/.test(command)
+      ) {
         if (reviews.dialog || document.querySelector('dialog:modal,.ink-writer')) {
           notify('请先完成当前编辑。')
           return
@@ -684,7 +768,7 @@ function Paper() {
           (p) =>
             /\.(md|markdown|mdown|mkd|html?)$/i.test(p) &&
             !/(?:^|\/)\./.test(p) &&
-            !library.current?.idx.names.has(normalized(p)),
+            !library.current?.idx.byPath.has(p),
         )
         if (event.refresh || fresh) await scan('update')
         return
@@ -705,6 +789,13 @@ function Paper() {
         }
         if (reviews.dialog || document.querySelector('dialog:modal')) return
         switch (command) {
+          case 'reviewUndo':
+            if (
+              reviewing &&
+              !document.activeElement?.closest('input,textarea,[contenteditable=true]')
+            )
+              void reviews.revert()
+            return
           case 'reviewToggle':
             if (reviewing) leaveReviews()
             else enterReviews()
@@ -883,6 +974,7 @@ function Paper() {
   function escape() {
     if (menu !== 'none') close()
     else if (narrow.matches && !hidden) setHidden(true)
+    else if (reviewing && reviews.view !== 'cards') reviews.setView('cards')
     else if (reviewing) leaveReviews()
     else if (reviews.inspecting || reviews.mode === 'linked') enterReviews()
     else if (windows && fullScreen) void act('exitFullScreen')
@@ -922,6 +1014,18 @@ function Paper() {
         return
       }
       if (!e.metaKey && !e.ctrlKey) return
+      if (
+        reviewing &&
+        reviews.undo &&
+        !e.altKey &&
+        !e.shiftKey &&
+        e.key.toLowerCase() === 'z' &&
+        !(e.target as Element)?.closest('input,textarea,[contenteditable=true]')
+      ) {
+        e.preventDefault()
+        if (!e.repeat) void reviews.revert()
+        return
+      }
       const commands: Record<string, string> = {
         f: e.shiftKey ? 'searchText' : 'find',
         d: 'favorite',
@@ -1012,6 +1116,8 @@ function Paper() {
           <ReviewBar reviews={reviews} hidden={hidden} act={act} />
         ) : (
           <Toolbar
+            key={studyRevision + ':' + data?.id}
+            revision={revision}
             returning={reviews.inspecting || reviews.mode === 'linked'}
             hidden={(!data && !hasReviews) || hidden}
             library={data?.name || '纸页'}
@@ -1026,6 +1132,8 @@ function Paper() {
             page={page.path}
             back={canGoBack}
             forward={canGoForward}
+            localBack={trail.current.pages[trail.current.at - 1]?.path === page.path}
+            localForward={trail.current.pages[trail.current.at + 1]?.path === page.path}
             act={act}
             toggle={toggle}
             menu={menu}
@@ -1072,7 +1180,9 @@ function Paper() {
             version={version}
             force={force}
             onRead={onRead}
+            setRevision={setRevision}
             theme={theme}
+            resolveLink={resolveLink}
             follow={follow}
             notify={notify}
             rememberScroll={rememberScroll}
@@ -1092,7 +1202,12 @@ function Paper() {
             )}
           </Reader>
         ) : data || failure ? (
-          <NoNotes error={failure} choose={() => act('choose')} filters={() => toggle('filters')} />
+          <NoNotes
+            error={failure}
+            choose={() => act('choose')}
+            filters={() => toggle('filters')}
+            pick={data?.files.length ? () => act('search') : undefined}
+          />
         ) : null}
         {busy && !refresh && !reviewing && <div className="loading" aria-label="正在读取目录" />}
         {reviewing && <ReviewPane reviews={reviews} book={book} act={act} />}
@@ -1145,6 +1260,9 @@ function Paper() {
           close={close}
           clear={() => {
             clearTimeout(scrollTimer.current)
+            trail.current = page.path
+              ? { pages: [{ path: page.path }], at: 0 }
+              : { pages: [], at: -1 }
             storeReading({ ...records.current, recent: [] }, 'clear')
             close()
             notify('已清空此笔记库的最近阅读和续读位置')

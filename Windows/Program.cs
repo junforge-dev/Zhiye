@@ -8,8 +8,13 @@ namespace Zhiye;
 internal static class Program
 {
     [STAThread]
-    private static void Main()
+    private static void Main(string[] args)
     {
+        if (args.Length == 1 && args[0] == "--clear-review-schedule")
+        {
+            ReviewAlerts.CancelSchedule();
+            return;
+        }
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         try

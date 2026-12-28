@@ -20,9 +20,18 @@ internal sealed partial class ReaderWindow : Form
     private readonly string data;
     private readonly Preferences settings;
     private readonly ReadingStore readingStore;
+    private readonly ReviewStore reviews;
+    private readonly ReviewAlerts reviewAlerts;
+    private AnnotationStore annotations;
+    private int pendingWrites;
+    private bool closeAfterSave;
+    internal bool InkEditing { get; private set; }
+    internal bool InkUndo { get; private set; }
+    internal bool InkRedo { get; private set; }
     private HashSet<string> visible = new(StringComparer.Ordinal);
     private NoteLibrary library;
     private FolderMonitor? monitor;
+    private string pendingMove = "";
     private Resources resources = null!;
     private CoreWebView2 Browser => View.CoreWebView2;
     private string findTerm = "";
@@ -36,6 +45,9 @@ internal sealed partial class ReaderWindow : Form
         library = settings.Folder.Length == 0
             ? new NoteLibrary(Preferences.Examples(data), true)
             : new NoteLibrary(settings.Folder);
+        annotations = new AnnotationStore(data, library);
+        reviews = new ReviewStore(data);
+        reviewAlerts = new ReviewAlerts(this, reviews);
         Text = "纸页";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         StartPosition = FormStartPosition.CenterScreen;
@@ -69,7 +81,7 @@ internal sealed partial class ReaderWindow : Form
         int dark = theme == "dark" ? 1 : 0;
         // Older builds simply leave the original caption in place.
         _ = DwmSetWindowAttribute(Handle, immersiveDarkMode, ref dark, sizeof(int));
-        BackColor = dark != 0 ? Color.FromArgb(28, 29, 35)
+        BackColor = dark != 0 ? Color.FromArgb(28, 29, 33)
             : theme == "cream" ? Color.FromArgb(252, 248, 239) : Color.White;
     }
 
@@ -98,9 +110,19 @@ internal sealed partial class ReaderWindow : Form
         Browser.Navigate(Resources.Index);
     }
 
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        if (pendingWrites > 0 && e.CloseReason == CloseReason.UserClosing)
+        {
+            closeAfterSave = true;
+            e.Cancel = true;
+        }
+        base.OnFormClosing(e);
+    }
+
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { monitor?.Dispose(); monitor = null; }
+        if (disposing) { monitor?.Dispose(); monitor = null; reviewAlerts.Dispose(); }
         base.Dispose(disposing);
     }
 
@@ -155,6 +177,8 @@ internal sealed partial class ReaderWindow : Form
             Keys.Control | Keys.Shift | Keys.T => "pinTitle",
             Keys.Control | Keys.OemOpenBrackets or Keys.Alt | Keys.Left => "back",
             Keys.Control | Keys.OemCloseBrackets or Keys.Alt | Keys.Right => "forward",
+            Keys.Control | Keys.Shift | Keys.R => "reviewToggle",
+            Keys.Control | Keys.Shift | Keys.N => "reviewAdd",
             Keys.Control | Keys.R or Keys.F5 => "reload",
             _ => null
         };
@@ -176,6 +200,7 @@ internal sealed partial class ReaderWindow : Form
                 {
                     monitor?.Dispose();
                     monitor = null;
+                    pendingMove = "";
                     Send("reload");
                     return;
                 }
@@ -183,6 +208,16 @@ internal sealed partial class ReaderWindow : Form
                 {
                     id = folder.Id, paths, refresh, html = resources.Affected(paths)
                 }));
+            }), (from, to) => Queue(() =>
+            {
+                // A real file or parent rename is stronger evidence than a
+                // same-named file appearing elsewhere. Only follow the active
+                // selection and only to a visible result of the next scan.
+                if (library != folder || resources.Selected.Length == 0) return;
+                string current = pendingMove.Length == 0 ? resources.Selected : pendingMove;
+                if (current.Equals(from, StringComparison.OrdinalIgnoreCase) ||
+                    current.StartsWith(from + "/", StringComparison.OrdinalIgnoreCase))
+                    pendingMove = to + current.Substring(from.Length);
             }));
         }
         catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException)
@@ -203,10 +238,24 @@ internal sealed partial class ReaderWindow : Form
         }
         catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
         { error = "笔记文件夹暂时不可用，请检查权限或重新打开文件夹。"; }
+        var reading = await readingStore.Load(folder);
+        string movedFrom = "", movedTo = "";
+        if (folder == library && settings.Filters == filters && error == "" && pendingMove.Length > 0)
+        {
+            if (!files.Contains(resources.Selected) && files.Contains(pendingMove))
+            {
+                movedFrom = resources.Selected;
+                movedTo = pendingMove;
+            }
+            // Retain the mapping until the new path is acknowledged in case
+            // a second refresh supersedes this response.
+            else pendingMove = "";
+        }
         return new
         {
-            id = folder.Id, root = folder.Root.Replace('\\', '/'), name = folder.Name,
-            demo = folder.Demo, files, filters, last, fullScreen = FullScreen, reading = await readingStore.Load(folder), layout = settings.Layout, style = settings.Style, error
+            id = folder.Id, root = folder.Root.Replace('\\', '/'), name = folder.Name, movedFrom, movedTo,
+            reviewKey = ReadingStore.LibraryKey(folder).ToLowerInvariant(),
+            demo = folder.Demo, files, filters, last, fullScreen = FullScreen, reading, layout = settings.Layout, style = settings.Style, error
         };
     }
 
@@ -235,15 +284,31 @@ internal sealed partial class ReaderWindow : Form
     {
         if (e.Source != Resources.Index || Browser.Source != Resources.Index) return;
         JObject message;
-        try { message = JObject.Parse(e.WebMessageAsJson); }
+        try { message = AnnotationStore.ParseObject(e.WebMessageAsJson); }
         catch (JsonException) { return; }
         if (message["request"]?.Type != JTokenType.Integer) return;
         var request = message["request"];
+        bool writing = message["action"]?.Type == JTokenType.String &&
+            ((string?)message["action"] is "annotationSave" or "reviewSave" ||
+             ((string?)message["action"] == "annotationHistory" && message["mode"]?.ToString() is "undo" or "redo"));
+        if (writing) pendingWrites++;
         // In particular, do not show a modal folder picker inside a WebView2 event.
         Queue(async () =>
         {
             try { Post(new { request, result = await HandleRequest(message) }); }
-            catch (Exception ex) { Post(new { request, error = Describe(ex) }); }
+            catch (Exception ex)
+            {
+                if (writing) closeAfterSave = false;
+                Post(new { request, error = Describe(ex) });
+            }
+            finally
+            {
+                if (writing && --pendingWrites == 0 && closeAfterSave)
+                {
+                    closeAfterSave = false;
+                    Queue(Close);
+                }
+            }
         });
     }
 
@@ -266,6 +331,33 @@ internal sealed partial class ReaderWindow : Form
         {
             case "appearance": ApplyAppearance((string?)message["theme"]); return true;
             case "scan": return await Scan(folder);
+            case "reviewStatus":
+            case "reviewRequest":
+                return reviewAlerts.Permission();
+            case "reviewLoad":
+                var state = await Task.Run(reviews.Load);
+                await reviewAlerts.Update(state, false);
+                return state.ToString(Formatting.None);
+            case "reviewSave":
+                if (message["state"]?.Type != JTokenType.String || message["revision"]?.Type != JTokenType.String)
+                    throw new IOException("复习清单无效。");
+                var savedReviews = await Task.Run(() => reviews.Save((string)message["state"]!, (string)message["revision"]!));
+                await reviewAlerts.Update(savedReviews, true);
+                return true;
+            case "inkControls":
+                if ((string?)message["id"] != folder.Id) throw new IOException("笔记库已切换。");
+                InkEditing = (bool?)message["editing"] == true;
+                InkUndo = (bool?)message["undo"] == true;
+                InkRedo = (bool?)message["redo"] == true;
+                return true;
+            case "annotationLoad":
+            case "annotationPending":
+            case "annotationSave":
+            case "annotationHistory":
+                var store = annotations;
+                var result = await store.Handle(message, visible);
+                if (store != annotations || !visible.Contains(path)) throw new IOException("笔记库已切换。");
+                return result;
             case "fullScreen":
                 SetFullScreen((bool?)message["enabled"] == true);
                 return FullScreen;
@@ -278,6 +370,18 @@ internal sealed partial class ReaderWindow : Form
                 var paths = message["paths"]?.ToObject<string[]>() ?? Array.Empty<string>();
                 return await Task.Run(() => TextSearch.Search(folder, current, paths, query));
             case "read": return await Task.Run(() => folder.Read(path));
+            case "readEmbedded":
+            case "inlineDemo":
+                if ((string?)message["id"] != folder.Id || !visible.Contains(path) ||
+                    resources.Selected != path || NoteLibrary.IsHtml(path))
+                    throw new IOException("当前笔记已变更，请重新打开。");
+                if ((string?)message["action"] == "inlineDemo")
+                    return resources.StageDemo((string?)message["document"] ?? "");
+                string attachment = (string?)message["attachment"] ?? "";
+                string body = await Task.Run(() => folder.Read(attachment, htmlAttachment: true));
+                if (folder != library || resources.Selected != path)
+                    throw new IOException("当前笔记已变更，请重新打开。");
+                return body;
             case "choose":
                 var selected = Desktop.Choose(this);
                 if (selected == null) return false;
@@ -285,14 +389,24 @@ internal sealed partial class ReaderWindow : Form
                 monitor?.Dispose();
                 monitor = null;
                 resources.Reset();
+                resources.ClearDemos();
                 resources.Selected = "";
+                pendingMove = "";
                 settings.Folder = selected;
                 settings.Last = "";
                 visible = new(StringComparer.Ordinal);
                 library = next;
+                annotations = new AnnotationStore(data, library);
+                InkEditing = InkUndo = InkRedo = false;
                 break;
             case "remember":
                 if (!NoteLibrary.Notes.Contains(Path.GetExtension(path))) return false;
+                if (resources.Selected != path)
+                {
+                    pendingMove = "";
+                    resources.ClearDemos();
+                    InkEditing = InkUndo = InkRedo = false;
+                }
                 resources.Selected = path;
                 if (!NoteLibrary.IsHtml(path)) resources.Reset();
                 if (settings.Last == path) return true;

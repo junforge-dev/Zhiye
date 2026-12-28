@@ -29,6 +29,7 @@ final class PaperApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
   private var inkEditing = false
   private var inkUndo = false
   private var inkRedo = false
+  private var reviewUndo = false
   private var undoItem: NSMenuItem?
   private var redoItem: NSMenuItem?
   private var readingWrites = 0
@@ -262,12 +263,13 @@ final class PaperApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
     ] {
       guard let item else { continue }
       let annotating = canMark && (id == "inkUndo" ? inkUndo : inkRedo)
-      let title = name + (annotating ? "标注" : "")
+      let undoReview = id == "inkUndo" && reviewing && reviewUndo
+      let title = name + (annotating ? "标注" : undoReview ? "复习操作" : "")
       guard item.title != title else { continue }
       item.title = title
-      item.target = annotating ? self : nil
-      item.action = annotating ? #selector(menuAction(_:)) : NSSelectorFromString(selector)
-      item.representedObject = annotating ? id : nil
+      item.target = annotating || undoReview ? self : nil
+      item.action = annotating || undoReview ? #selector(menuAction(_:)) : NSSelectorFromString(selector)
+      item.representedObject = undoReview ? "reviewUndo" : annotating ? id : nil
     }
   }
 
@@ -276,6 +278,7 @@ final class PaperApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
     case "inkHighlight", "inkUnderline", "inkWave", "inkComment": return canMark
     case "inkUndo": return canMark && inkUndo
     case "inkRedo": return canMark && inkRedo
+    case "reviewUndo": return reviewing && reviewUndo
     case "reviewToggle":
       item.title = reviewing ? "返回阅读" : "打开复习"
       return true
@@ -411,6 +414,10 @@ final class PaperApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
             reply(nil, "学习数据格式有误，已保留本机记录。")
           } catch { reply(nil, error.localizedDescription) }
         }
+      case "reviewControls":
+        reviewUndo = obj["undo"] as? Bool == true
+        routeUndo()
+        reply(true, nil)
       case "inkControls":
         inkEditing = obj["editing"] as? Bool == true
         inkUndo = obj["undo"] as? Bool == true

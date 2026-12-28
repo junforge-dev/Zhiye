@@ -24,22 +24,20 @@ import {
   X,
 } from 'lucide-react'
 import { baseName, isHTML, normalized } from './model'
-import {
-  addDays,
-  grades,
-  interval,
-  labels,
-  rationale,
-  shortDate,
-  stamp,
-  type Topic,
-} from './review'
+import { shortcut, shiftShortcut } from './platform'
+import { gradeOptions, labels, rationale, shortDate, stamp, type Topic } from './review'
 import type { Reviews } from './useReviews'
+import { ReviewSchedule, ReviewRhythm } from './ReviewPlan'
 import { visibleLink, type Notebook } from './NotePicker'
 
 function UndoButton({ reviews: r }: { reviews: Reviews }) {
   return (
-    <button className="review-undo" disabled={r.busy} onClick={() => void r.revert()}>
+    <button
+      className="review-undo"
+      title={r.reviewing ? '撤销  ' + shortcut('Z') : '撤销'}
+      disabled={r.busy}
+      onClick={() => void r.revert()}
+    >
       <Undo2 />
       撤销
     </button>
@@ -56,6 +54,12 @@ export function ReviewReadingFeedback({ reviews: r }: { reviews: Reviews }) {
   )
 }
 
+const reviewViews = [
+  ['cards', '复习卡片', '卡片'],
+  ['schedule', '日程总览', '日程'],
+  ['rhythm', '复习节奏', '节奏'],
+] as const
+
 export function ReviewBar({
   reviews: r,
   hidden,
@@ -69,14 +73,39 @@ export function ReviewBar({
   return (
     <header className="review-header">
       {hidden && (
-        <button title="显示侧边栏  ⌘ B" aria-label="显示侧边栏" onClick={() => act('sidebar')}>
+        <button
+          title={'显示侧边栏  ' + shortcut('B')}
+          aria-label="显示侧边栏"
+          onClick={() => act('sidebar')}
+        >
           <PanelLeft />
         </button>
       )}
-      <button className="review-return" onClick={() => act('reviewExit')} title="返回阅读  ⇧ ⌘ R">
+      <button
+        className="review-return"
+        aria-label="返回阅读"
+        onClick={() => act('reviewExit')}
+        title={'返回阅读  ' + shiftShortcut('R')}
+      >
         <ArrowLeft />
-        返回阅读
+        <span>返回阅读</span>
       </button>
+      <div className="breadcrumb" />
+      <div className="review-tabs" role="group" aria-label="复习视图">
+        {reviewViews.map(([key, label, short]) => (
+          <button
+            key={key}
+            data-view={key}
+            aria-label={label}
+            title={label}
+            aria-pressed={r.view === key}
+            onClick={() => r.setView(key)}
+          >
+            <span>{label}</span>
+            <span>{short}</span>
+          </button>
+        ))}
+      </div>
       <div className="breadcrumb" />
       <button
         className="review-alerts"
@@ -90,12 +119,13 @@ export function ReviewBar({
       </button>
       <button
         className="review-new"
+        aria-label="添加复习"
         disabled={!r.loaded || !!r.issue}
         onClick={() => r.remember()}
-        title="添加复习  ⇧ ⌘ N"
+        title={'添加复习  ' + shiftShortcut('N')}
       >
         <Plus />
-        添加复习
+        <span>添加复习</span>
       </button>
     </header>
   )
@@ -119,7 +149,7 @@ function TopicGroup({
   const [folded, fold] = useState(false)
   const [limit, extend] = useState(100)
   const collapsed = folded && !searching
-  const activeIndex = topics.findIndex((t) => t.id === r.current?.id)
+  const activeIndex = topics.findIndex((t) => t.id === r.highlighted?.id)
   const count = Math.max(limit, activeIndex + 1)
   if (!topics.length) return null
   return (
@@ -136,8 +166,8 @@ function TopicGroup({
       </button>
       {!collapsed &&
         topics.slice(0, count).map((t) => {
-          const active = t.id === r.current?.id
-          const when = t.paused ? '已暂停' : stamp(t.due, r.today)
+          const active = t.id === r.highlighted?.id
+          const when = t.paused ? '已暂停' : t.due <= r.today ? '今天' : stamp(t.due, r.today)
           const detail = repeated.has(t.title) ? t.questions?.join(' · ') || '仅标题' : ''
           return (
             <button
@@ -151,9 +181,7 @@ function TopicGroup({
                 {t.title}
                 {detail && <small className="topic-detail truncate">{detail}</small>}
               </span>
-              {!t.paused && t.due !== r.today && (
-                <small>{t.due < r.today ? '已过期' : shortDate(t.due, r.today)}</small>
-              )}
+              {!t.paused && t.due > r.today && <small>{shortDate(t.due, r.today)}</small>}
             </button>
           )
         })}
@@ -209,7 +237,7 @@ export function ReviewQueue({
       if (box.top < bounds.top || box.bottom > bounds.bottom)
         current.scrollIntoView({ block: 'nearest' })
     }
-  }, [r.current?.id, query])
+  }, [r.highlighted?.id, query])
   return (
     <div className="review-queue" ref={list} aria-label="复习清单" id="review-queue">
       {groups.map(([title, items]) => (
@@ -281,9 +309,7 @@ function Grade({
   return (
     <>
       <div className="review-grades" role="group" aria-label="这次回想得怎么样">
-        {grades.map((grade) => {
-          const gap = interval(topic, grade)
-          const next = addDays(r.today, gap)
+        {gradeOptions(topic, r.today).map(({ rating: grade, gap, date: next }) => {
           return (
             <button
               key={grade}
@@ -373,11 +399,17 @@ export function ReviewPane({
   const { done, deferred, total, due } = r.groups
   const ready = topic && !topic.paused && topic.due <= r.today
   const ref = useRef<HTMLElement>(null)
+  const cardScroll = useRef<{ id?: string; top: number } | undefined>(undefined)
   useLayoutEffect(() => {
-    if (!ref.current) return
-    ref.current.scrollTop = r.position.current?.id === topic?.id ? r.position.current?.top || 0 : 0
+    const pane = ref.current
+    if (!pane) return
+    const saved = r.position.current ?? cardScroll.current
+    pane.scrollTop = r.view === 'cards' && saved?.id === topic?.id ? saved?.top || 0 : 0
     r.position.current = undefined
-  }, [topic?.id, ready])
+    // The outgoing view can already have shrunk by the time an effect is
+    // cleaned up. Track the last card scroll while its content is still live.
+    if (r.view === 'cards') cardScroll.current = { id: topic?.id, top: pane.scrollTop }
+  }, [r.view, topic?.id, ready])
   function checkNote(action: string, value?: string) {
     if (topic && ref.current) r.position.current = { id: topic.id, top: ref.current.scrollTop }
     act(action, value)
@@ -386,7 +418,17 @@ export function ReviewPane({
   const linked = visibleLink(book, topic?.link)
   const absent = topic?.link?.library !== book.key ? '来自其他笔记库' : '笔记已移动、隐藏或删除'
   return (
-    <section ref={ref} className="review-pane" aria-label="复习" aria-busy={r.busy}>
+    <section
+      ref={ref}
+      className="review-pane"
+      data-view={r.view}
+      onScroll={(event) => {
+        if (r.view === 'cards')
+          cardScroll.current = { id: topic?.id, top: event.currentTarget.scrollTop }
+      }}
+      aria-label="复习"
+      aria-busy={r.busy}
+    >
       <div className="review-stage">
         <div className="review-content">
           {r.issue ? (
@@ -398,6 +440,10 @@ export function ReviewPane({
             </div>
           ) : !r.loaded ? (
             <p className="review-status">正在读取复习清单…</p>
+          ) : r.view === 'schedule' ? (
+            <ReviewSchedule r={r} />
+          ) : r.view === 'rhythm' ? (
+            <ReviewRhythm r={r} />
           ) : topic ? (
             <>
               <div className="review-progress">

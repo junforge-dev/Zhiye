@@ -208,7 +208,8 @@ export function useTitlebar(
   useLayoutEffect(() => {
     const main = document.querySelector('main')!
     const bar = main.querySelector('header')!
-    const crumb = bar.querySelector<HTMLElement>('.breadcrumb')!
+    // Review navigation has a draggable space on either side of the buttons.
+    const crumbs = bar.querySelectorAll<HTMLElement>('.breadcrumb')
     const sidebarTop = document.querySelector<HTMLElement>('.sidebar-top')
     const pane = main.querySelector<HTMLElement>('.scroller')
     const strip = main.querySelector<HTMLElement>('.reveal-strip')!
@@ -232,8 +233,10 @@ export function useTitlebar(
         ])
       }
       if (!modal && !drawer && !main.hasAttribute('data-retracted')) {
-        const r = crumb.getBoundingClientRect()
-        zones.push([r.left, 0, r.width, chrome.height])
+        for (const crumb of crumbs) {
+          const r = crumb.getBoundingClientRect()
+          if (r.width > 0) zones.push([r.left, 0, r.width, chrome.height])
+        }
       }
       const config = {
         zones,
@@ -283,6 +286,7 @@ export function useTitlebar(
     show()
     if (!fixed && menu === 'none') {
       pane?.addEventListener('paper-reflow', realign)
+      pane?.addEventListener('paper-edited', show)
       pane?.addEventListener('scroll', scroll, { passive: true })
       document.addEventListener('paper-html-scroll', onWheel)
     }
@@ -290,7 +294,7 @@ export function useTitlebar(
     bar.addEventListener('focusin', show)
     document.addEventListener('paper-layout', layout)
     const ro = new ResizeObserver(layout)
-    ro.observe(crumb)
+    crumbs.forEach((crumb) => ro.observe(crumb))
     ro.observe(main)
     if (sidebarTop) ro.observe(sidebarTop)
     const dialogs = new MutationObserver(layout)
@@ -301,6 +305,7 @@ export function useTitlebar(
       ro.disconnect()
       dialogs.disconnect()
       pane?.removeEventListener('paper-reflow', realign)
+      pane?.removeEventListener('paper-edited', show)
       pane?.removeEventListener('scroll', scroll)
       document.removeEventListener('paper-html-scroll', onWheel)
       document.removeEventListener('paper-layout', layout)

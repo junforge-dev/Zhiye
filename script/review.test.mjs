@@ -14,6 +14,13 @@ import {
   switchBatchFormat,
   groupReviews,
   interval,
+  gradeOptions,
+  monthGrid,
+  moveMonth,
+  indexReviewDays,
+  reviewHistory,
+  reviewPath,
+  shortDate,
   localDay,
   emptyReviews,
   rationale,
@@ -34,8 +41,106 @@ test('a new prompt needs no library, carries no note metadata and starts tomorro
   assert.deepEqual(emptyReviews().reminder, { enabled: false, time: '20:30' })
   assert.deepEqual(groupReviews([first], '2026-12-17').due, [])
   assert.equal(groupReviews([first], today).due[0], first)
-  assert.throws(() => change(first, { kind: 'grade', rating: 'clear' }, '2026-12-17'), /还没有到期/)
+  assert.throws(
+    () => change(first, { kind: 'grade', rating: 'clear' }, '2026-12-17'),
+    /已安排在之后复习/,
+  )
 })
+test('monthly grid is Monday-first across year, leap day and daylight saving boundaries', () => {
+  for (const day of ['2027-01-01', '2028-02-29', '2026-03-08', '2026-11-01']) {
+    const cells = monthGrid(day)
+    assert.equal(cells.length, 42)
+    assert.equal(new Date(cells[0]).getUTCDay(), 1)
+    assert.equal(new Date(cells.at(-1)).getUTCDay(), 0)
+    assert.ok(cells.includes(day))
+    cells.forEach((value, index) => assert.equal(daysBetween(cells[0], value), index))
+  }
+  assert.equal(moveMonth('2028-01-31', 1), '2028-02-29')
+  assert.equal(moveMonth('2027-03-31', -1), '2027-02-28')
+  assert.equal(moveMonth('2026-12-31', 1), '2027-01-31')
+  assert.equal(moveMonth('2027-01-02', -1), '2026-12-02')
+})
+
+test('calendar and review queue agree on overdue, paused, deferred and finished topics', () => {
+  const overdue = { ...first, id: 'late', due: addDays(today, -4) }
+  const paused = { ...first, id: 'paused', paused: true }
+  const deferred = change({ ...first, id: 'snooze' }, { kind: 'defer' })
+  const reviewed = change({ ...first, id: 'rated' }, { kind: 'grade', rating: 'clear' })
+  const items = [first, overdue, paused, deferred, reviewed]
+  const before = structuredClone(items)
+  const groups = groupReviews(items, today)
+  const days = indexReviewDays(groups, today)
+  assert.equal(days.has(overdue.due), false)
+  assert.deepEqual(days.get(today).pending, groups.due)
+  assert.equal(days.get(today).completed.length, groups.done)
+  assert.deepEqual(days.get(today).completed, [{ topic: reviewed, rating: 'clear' }])
+  assert.deepEqual(days.get(deferred.due).pending, [deferred])
+  assert.deepEqual(days.get(reviewed.due).pending, [reviewed])
+  assert.equal(days.size, 3)
+  assert.deepEqual(items, before)
+  const back = change(reviewed, { kind: 'today' })
+  const again = indexReviewDays(groupReviews([back], today), today)
+  assert.deepEqual(again.get(today), { pending: [back], completed: [] })
+  assert.deepEqual([...indexReviewDays(groupReviews([], today), today)], [])
+})
+
+test('past dates show only recorded ratings. Rescheduling, edits and pause never invent events', () => {
+  const legacy = { ...first, last: '2026-12-15', rating: 'clear', step: 1 }
+  assert.deepEqual(reviewHistory(legacy), [{ day: '2026-12-15', rating: 'clear' }])
+  const rated = change(legacy, { kind: 'grade', rating: 'again' })
+  const repeated = change(change(rated, { kind: 'today' }), { kind: 'grade', rating: 'uncertain' })
+  const renamed = change(repeated, { kind: 'update', title: '改名' })
+  const paused = change(renamed, { kind: 'pause' })
+  const after = change(paused, { kind: 'resume' })
+  assert.deepEqual(reviewHistory(after), [
+    { day: today, rating: 'uncertain' },
+    { day: '2026-12-15', rating: 'clear' },
+  ])
+  const days = indexReviewDays(groupReviews([paused], today), today)
+  assert.equal(days.get(today).completed[0].rating, 'uncertain')
+  assert.equal(days.get(legacy.last).completed[0].topic.title, '改名')
+  assert.equal(days.size, 2)
+  assert.deepEqual(reviewHistory(first), [])
+  assert.equal(legacy.past, undefined)
+})
+
+test('history is bounded and groups each topic by local day even after a time zone change', () => {
+  let prompt = first
+  for (let i = 0; i < 110; i++) {
+    prompt = change(prompt, { kind: 'grade', rating: 'again' }, prompt.due)
+  }
+  const recent = reviewHistory(prompt)
+  assert.equal(recent.length, 90)
+  assert.equal(recent[0].day, prompt.last)
+  const earlier = recent[4].day
+  const moved = change(prompt, { kind: 'today' }, earlier)
+  const regraded = change(moved, { kind: 'grade', rating: 'clear' }, earlier)
+  assert.equal(reviewHistory(regraded).filter((entry) => entry.day === earlier).length, 1)
+  assert.equal(reviewHistory(regraded)[0].rating, 'clear')
+  assert.equal(
+    indexReviewDays(groupReviews([moved], earlier), earlier).get(earlier).completed.length,
+    0,
+  )
+})
+
+test('rhythm previews always agree with actual self-assessment and never schedule a speculative day', () => {
+  for (const step of [0, 1, 2, 3, 4, 5]) {
+    for (const day of ['2027-12-30', '2028-02-28', today]) {
+      const item = { ...first, step }
+      const before = structuredClone(item)
+      const previews = gradeOptions(item, day)
+      assert.deepEqual(
+        previews.map((v) => v.gap),
+        [1, 2, [3, 7, 14, 30, 60, 90][step]],
+      )
+      for (const { rating, date } of previews) {
+        assert.equal(change(item, { kind: 'grade', rating }, day).due, date)
+      }
+      assert.deepEqual(item, before)
+    }
+  }
+})
+
 test('batch entry trims blank lines and skips duplicate text without changing progress', () => {
   const { added, items } = addDrafts(
     [first],
@@ -85,7 +190,67 @@ test('priority is oldest first, then missed, uncertain, new, clear and entry ord
     groupReviews(items, today).due.map((t) => t.title),
     ['overdue', 'again', 'again2', 'uncertain', 'new', 'clear'],
   )
-  assert.match(rationale(items[4], today), /已过期/)
+  const ready = items.find((item) => item.title === 'overdue')
+  assert.equal(rationale(ready, today), rationale({ ...ready, due: today }, today))
+  assert.equal(shortDate(ready.due, today), '今天')
+  assert.equal(reviewPath(ready, today).on, today)
+  assert.equal(ready.due, '2026-01-01')
+})
+test('six clear rounds lead to maintenance, including after a pause or reschedule', () => {
+  let item = first
+  const dates = [0, 3, 10, 24, 54, 114].map((n) => addDays(today, n))
+  for (let i = 0; i < 6; i++) {
+    const before = structuredClone(item)
+    const path = reviewPath(item, item.due)
+    assert.equal(path.completed, i)
+    assert.equal(path.remaining, 6 - i)
+    assert.equal(path.rounds.filter((r) => r.current).length, 1)
+    assert.equal(path.rounds[i].current, true)
+    assert.equal(path.rounds.filter((r) => r.done).length, i)
+    assert.deepEqual(
+      path.rounds.slice(i).map((r) => r.date),
+      dates.slice(i),
+    )
+    assert.deepEqual(item, before)
+    item = change(item, { kind: 'grade', rating: 'clear' }, item.due)
+  }
+  assert.equal(item.step, 5)
+  assert.equal(item.maintenance, true)
+  assert.equal(reviewPath(item, item.due).completed, 6)
+  assert.equal(
+    reviewPath(item, item.due).rounds.some((r) => r.current),
+    false,
+  )
+  const legacy = { ...item, maintenance: undefined, past: undefined }
+  assert.equal(reviewPath(legacy, legacy.due).completed, 6)
+  const five = { ...legacy, due: addDays(legacy.last, 60) }
+  assert.equal(reviewPath(five, today).completed, 5)
+  const paused = change(legacy, { kind: 'pause' }, legacy.due)
+  const resumed = change(paused, { kind: 'resume' }, legacy.due)
+  assert.equal(reviewPath(resumed, legacy.due).completed, 6)
+  const later = change(resumed, { kind: 'defer' }, resumed.due)
+  assert.equal(reviewPath(later, later.due).completed, 6)
+  for (const rating of ['again', 'uncertain']) {
+    const reset = change(later, { kind: 'grade', rating }, later.due)
+    assert.equal(reviewPath(reset, later.due).completed, 0)
+    assert.equal(reset.maintenance, undefined)
+    assert.equal(reviewHistory(reset)[1].rating, 'clear')
+  }
+})
+test('browsing a map cannot invent scheduled days or list dates for a paused or sample topic', () => {
+  for (const item of [undefined, { ...first, paused: true }]) {
+    const path = reviewPath(item, today)
+    assert.equal(path.on, undefined)
+    assert.equal(
+      path.rounds.some((r) => r.date || r.current),
+      false,
+    )
+    assert.equal(path.remaining, 6)
+  }
+  const before = { ...first, due: '2026-12-02' }
+  const path = reviewPath(before, today)
+  assert.equal(path.rounds[1].date, addDays(today, 3))
+  assert.deepEqual([...indexReviewDays(groupReviews([before], today), today).keys()], [today])
 })
 test('successful recalls lengthen gaps from actual review date and saturate at 90 days', () => {
   let t = first,

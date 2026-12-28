@@ -117,7 +117,27 @@ $setup = "dist/packages/Zhiye-$version-Windows-Setup.exe"
 $argsInstall = '/VERYSILENT /NORESTART /SUPPRESSMSGBOXES /SP- /DIR="' + $installation + '"'
 $run = Start-Process $setup -ArgumentList $argsInstall -PassThru -Wait
 if ($run.ExitCode) { throw "Install failed $($run.ExitCode)" }
+$shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) '纸页.lnk'
+if (!(Test-Path $shortcut)) { throw 'Missing per-user Start menu shortcut' }
+$reviewFolder = New-Item -ItemType Directory -Force (Join-Path $env:LOCALAPPDATA 'Zhiye/Review')
+$reviewFile = Join-Path $reviewFolder.FullName 'topics.json'
+$reviewPlan = Join-Path $reviewFolder.FullName 'schedule.txt'
+if (Test-Path $reviewFile) { throw 'Opening the examples should not have written a review list' }
+# Use only a future synthetic topic. No test notification should pop up.
+@{
+  version=1; revision=[guid]::NewGuid().ToString()
+  items=@(@{ id=[guid]::NewGuid().ToString(); title='Test'; created=1; step=0; paused=$false; due=(Get-Date).AddDays(5).ToString('yyyy-MM-dd') })
+  reminder=@{ enabled=$true; time='20:00' }
+} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $reviewFile -Encoding utf8NoBOM
+$reviewOriginal = (Get-FileHash $reviewFile).Hash
 Test-ZhiyePackage $installation
+if (Test-Path $reviewPlan) {
+  $days = @(Get-Content $reviewPlan)
+  if ($days.Count -ne 60 -or ($days | Select-Object -Unique).Count -ne 60 -or ($days | Where-Object { $_ -notmatch '^\d{12}$' })) { throw 'Incorrect Windows reminder plan' }
+  Write-Host "PASS Windows accepted 60 anonymous future reminders"
+} else {
+  Write-Host "Windows scheduled toast unavailable on this runner. Using the running-app fallback."
+}
 $before = (Get-FileHash $prefs).Hash
 $example = Join-Path $env:LOCALAPPDATA 'Zhiye/示例笔记/读书笔记/阅读的节奏.md'
 if (!(Test-Path $example)) { throw 'User copy of example missing' }
@@ -128,4 +148,5 @@ $run = Start-Process $uninstaller.FullName -ArgumentList '/VERYSILENT /NORESTART
 if ($run.ExitCode -or (Test-Path "$installation/Zhiye.exe")) { throw 'Uninstall failed' }
 if (!(Test-Path $prefs) -or $before -ne (Get-FileHash $prefs).Hash) { throw 'Preferences changed after uninstall' }
 if ((Get-FileHash $example).Hash -ne $edited) { throw 'Edited example changed after uninstall' }
-Write-Host 'PASS installer, normal exit, uninstaller, retained preferences and edited example'
+if (!(Test-Path $reviewFile) -or $reviewOriginal -ne (Get-FileHash $reviewFile).Hash) { throw 'Review data changed after uninstall' }
+Write-Host 'PASS installer, normal exit, uninstaller, retained preferences, reviews and edited example'

@@ -1,7 +1,7 @@
 import { shareVector } from './shareVector.mjs'
 import { diagramSource } from './diagramSyntax'
 import Renderer from './render.worker?worker&inline'
-import { isHTML, localLink, native, type RenderResult } from './model'
+import { decode, isHTML, localLink, native, normalized, type RenderResult } from './model'
 import { localImageSource } from './localLinks'
 
 export type Source = { id: string; path: string; root: string }
@@ -115,11 +115,16 @@ export async function snapshot({ id, path, root }: Source): Promise<Snapshot> {
     return cleaned
   }
   // Never attach anything from the input to the document. Construct a new tree with
-  // plain text, fixed tags and no URL-bearing attributes except generated image URLs.
+  // plain text, fixed tags, generated image URLs and numbered in-page links.
   const hidden = hiddenElements(input.content)
   const out = input.content.ownerDocument.createElement('div')
   const paths = new Map<string, number>()
   const references = new Map<HTMLImageElement, number>()
+  // Preserve Markdown footnotes and links to visible headings only. Translate
+  // fragments after filtering: neither raw IDs, private targets nor path-like
+  // strings supplied by a note are ever serialized into the snapshot.
+  const targets = new Map<string, HTMLElement>()
+  const fragments = new Map<HTMLAnchorElement, string>()
   let h1 = false,
     missing = 0
   function text(s: string) {
@@ -222,8 +227,20 @@ export async function snapshot({ id, path, root }: Source): Promise<Snapshot> {
       if (h1) tag = 'h2'
       h1 = true
     }
-    const dest = safe.has(tag) ? input.content.ownerDocument.createElement(tag) : parent
+    const fragment = tag === 'a' && !raw ? el.getAttribute('href')?.trim() || '' : ''
+    const local = fragment.startsWith('#') && fragment.length > 1 && fragment.length <= 2048
+    const dest = safe.has(tag) || local ? input.content.ownerDocument.createElement(tag) : parent
     if (dest !== parent) {
+      if (local) fragments.set(dest as HTMLAnchorElement, normalized(decode(fragment.slice(1))))
+      if (!raw && el.id && (/^h[1-6]$/.test(tag) || tag === 'li')) {
+        const key = normalized(el.id)
+        if (!targets.has(key)) targets.set(key, dest)
+      }
+      if (tag === 'ol') {
+        const start = el.getAttribute('start')?.trim()
+        if (start && /^-?\d{1,9}$/.test(start)) dest.setAttribute('start', start)
+      }
+      if (tag === 'details' && el.hasAttribute('open')) dest.setAttribute('open', '')
       if (tag === 'td' || tag === 'th')
         for (const a of ['rowspan', 'colspan']) {
           const v = el.getAttribute(a)
@@ -240,6 +257,26 @@ export async function snapshot({ id, path, root }: Source): Promise<Snapshot> {
     for (const child of el.childNodes) visit(child, dest, depth + 1)
   }
   for (const child of input.content.childNodes) visit(child, out, 0)
+  if (fragments.size) {
+    for (const heading of out.querySelectorAll<HTMLElement>('h1,h2,h3,h4,h5,h6')) {
+      const key = normalized((heading.textContent || '').trim())
+      if (key && !targets.has(key)) targets.set(key, heading)
+    }
+    let index = 0
+    for (const [link, key] of fragments) {
+      const target = targets.get(key)
+      if (target && !target.dataset.zyTarget && index < 999999) {
+        if (target.textContent?.trim()) target.dataset.zyTarget = String(++index)
+        else targets.delete(key)
+      }
+      const number = target?.dataset.zyTarget
+      if (!number) {
+        link.replaceWith(...link.childNodes)
+        continue
+      }
+      link.setAttribute('href', '#zy-note-' + number)
+    }
+  }
   // Reject paths split across inline tags instead of sending even part of one.
   const plain = out.textContent || ''
   if (
@@ -248,7 +285,15 @@ export async function snapshot({ id, path, root }: Source): Promise<Snapshot> {
     )
   )
     throw new Error('正文中仍含本地路径，请检查后再分享。')
-  const title = out.querySelector('h1,h2')?.textContent?.trim().slice(0, 100) || '未命名笔记'
+  // Metadata and the editable share title are plain text. Keep the actual
+  // formula only in the body so the web reader can render the original heading.
+  const heading = out.querySelector('h1,h2')?.cloneNode(true) as Element | undefined
+  heading?.querySelectorAll('.zy-math,.zy-math-block').forEach((math) => {
+    math.textContent = '〔公式〕'
+  })
+  const title =
+    heading?.textContent?.trim().slice(0, 100).replace(/[\uD800-\uDBFF]$/, '').trimEnd() ||
+    '未命名笔记'
   const images = [...paths.keys()]
   if (images.length > 120) throw new Error('单篇最多处理 120 张图片，请精简后重试。')
   const vectors: Record<string, string> = {}

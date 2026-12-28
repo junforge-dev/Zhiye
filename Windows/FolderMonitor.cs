@@ -17,7 +17,7 @@ internal sealed class FolderMonitor : IDisposable
     private bool refresh, overflow, disposed;
     private readonly Action<string[], bool, bool> publish;
 
-    public FolderMonitor(string root, Action<string[], bool, bool> publish)
+    public FolderMonitor(string root, Action<string[], bool, bool> publish, Action<string, string> moved)
     {
         this.publish = publish;
         source = new FileSystemWatcher(root)
@@ -31,7 +31,13 @@ internal sealed class FolderMonitor : IDisposable
         source.Changed += (_, e) => Add(e.Name, false);
         source.Created += (_, e) => Add(e.Name, true);
         source.Deleted += (_, e) => Add(e.Name, true);
-        source.Renamed += (_, e) => { Add(e.OldName, true); Add(e.Name, true); };
+        source.Renamed += (_, e) =>
+        {
+            if (e.OldName != null && e.Name != null)
+                moved(e.OldName.Replace('\\', '/'), e.Name.Replace('\\', '/'));
+            Add(e.OldName, true);
+            Add(e.Name, true);
+        };
         source.Error += (_, _) => Add(null, true);
         try { source.EnableRaisingEvents = true; }
         catch { Dispose(); throw; }
@@ -42,8 +48,13 @@ internal sealed class FolderMonitor : IDisposable
         if (name != null)
         {
             name = name.Replace('\\', '/');
-            if ((name.StartsWith(".", StringComparison.Ordinal) || name.Contains("/.")) &&
-                !NoteLibrary.AllowsPath(name.Split('/'), true)) return;
+            if (name.StartsWith(".", StringComparison.Ordinal) || name.Contains("/."))
+            {
+                var parts = name.Split('/');
+                if (!NoteLibrary.AllowsPath(parts, true) &&
+                    !NoteLibrary.AllowsPath(parts, false, htmlAttachment: true)) return;
+                tree = false;
+            }
             string ext = Path.GetExtension(name);
             bool note = NoteLibrary.Notes.Contains(ext);
             // Ignore unrelated writes. Asset changes refresh only dependent pages.

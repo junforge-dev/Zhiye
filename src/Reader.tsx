@@ -1,14 +1,20 @@
 import { flushSync } from 'react-dom'
-import { snapshots } from './annotationDom'
+import { snapshots, formulaSelection } from './annotationDom'
 import { createDiagram, watchDiagrams } from './diagrams'
 import { DemoCards } from './DemoCards'
 import { createDemoSlot, omitDemoFallback, retainDemos, type DemoSlot } from './demoSlots'
 import type { DemoTheme } from './demoDocument'
 import { imageExtension } from './localLinks'
 import { fingerprint } from './reading'
+import type { Detour } from './readingTrail'
+import { blockSignature, changeGroups, renderedSignature, type Revision } from './changes'
 import { shortcut, windows } from './platform'
 import { useEffect, useRef, useState, memo, type MouseEvent, type ReactNode } from 'react'
-import { FileQuestion, FolderOpen, BookOpen, X, ZoomIn, ZoomOut, Scan } from 'lucide-react'
+import { FileQuestion, FolderOpen, BookOpen } from 'lucide-react'
+import { enablePhotos, openPhoto, pictureOf, type Picture } from './photoViewer'
+import './photo.css'
+import { footnotePreview } from './footnotePreview'
+import './footnotePreview.css'
 import { cleanChunk, nextFrame, parseNote, refreshImages } from './markdown'
 import { localLink, native, normalized, resource, isHTML, type Heading, type Page } from './model'
 
@@ -22,9 +28,11 @@ type ReaderProps = {
   version: number
   force: boolean
   onRead: (receipt: ReadReceipt) => boolean
+  setRevision: (value: Revision | undefined) => void
   trusted: boolean
   theme: DemoTheme
   setOutline: (list: Heading[]) => void
+  resolveLink: (path: string) => string | null | undefined
   follow: (target: Page) => void
   notify: (message: string) => void
   rememberScroll: (position: number) => void
@@ -56,7 +64,15 @@ function readingEdge(pane: HTMLElement) {
 // Sample one visible block when scrolling settles or the user leaves a note.
 // A pixel offset alone becomes stale if the next note has a different layout.
 function blockText(el: Element) {
-  return el.getAttribute('data-demo-title') ?? el.textContent ?? ''
+  const text = el.getAttribute('data-demo-title') ?? el.textContent ?? ''
+  if (text.trim()) return text
+  // Consecutive image-only paragraphs have the same empty text. The local
+  // name, unlike src, is stable across read sessions and cache refreshes.
+  const images = el.matches('img') ? [el] : Array.from(el.querySelectorAll('img'))
+  return images.length
+    ? 'image:' + blockSignature(JSON.stringify(images.map((img) =>
+        img.getAttribute('data-local') || img.getAttribute('alt') || '')))
+    : text
 }
 
 // Remember whether the rendered prose is still intact, without retaining a
@@ -90,6 +106,22 @@ export function savePlace(page?: Page) {
       top: target.getBoundingClientRect().top,
       fingerprint: fingerprint(blockText(target)),
     }
+}
+
+// Only intentional jumps belong in history. Loading a note, reflowing it or
+// scrolling with the wheel never calls this function.
+export function navigateReading(pane: Element, move: () => void, group?: symbol) {
+  const article = pane.querySelector<HTMLElement>('article[data-ready][data-page]')
+  const from: Page = { path: article?.dataset.page || '' }
+  if (article) savePlace(from)
+  move()
+  if (!article || !article.isConnected) return
+  pane.dispatchEvent(new Event('paper-reflow'))
+  article.dispatchEvent(new Event('paper-jump'))
+  const to: Page = { path: from.path, position: pane.scrollTop }
+  article.dispatchEvent(
+    new CustomEvent<Detour>('paper-detour', { bubbles: true, detail: { from, to, group } }),
+  )
 }
 
 // Moving a divider can re-wrap every paragraph. Keep the visible block in place.
@@ -138,42 +170,110 @@ export function keepReadingPosition(slide = false) {
   }
 }
 
-// A window resize and a native menu command can change the column width outside
-// React's event cycle. Preserve the last visible block until the new layout lands.
-// Ignore automatic scrollTop clamping during the resize and deliberate link jumps.
-function followColumnWidth(pane: HTMLElement, article: HTMLElement) {
+// Images may finish decoding after the article has been swapped. Keep the
+// intended block even if the first scrollTop was clamped by a short page.
+// Use the same anchor when resizing the reading column outside React.
+type ReadingTarget = { block: Element; top: number; offset: number }
+const targets = new WeakMap<HTMLElement, ReadingTarget>()
+function alignBlock(pane: HTMLElement, article: HTMLElement, block: Element, top: number) {
+  const before = pane.scrollTop
+  const delta = Math.round(block.getBoundingClientRect().top - top)
+  if (delta) pane.scrollTop += delta
+  const offset = pane.scrollTop
+  targets.set(article, { block, top, offset })
+  if (offset !== before) pane.dispatchEvent(new Event('paper-reflow'))
+}
+function alignPlace(pane: HTMLElement, article: HTMLElement, place: Page['place']) {
+  if (!place) return false
+  const at = (i: number) => {
+    const node = article.children[i]
+    return node && fingerprint(blockText(node)) === place.fingerprint ? node : undefined
+  }
+  let target = at(place.index)
+  for (let d = 1; !target && d <= 64; d++) target = at(place.index - d) || at(place.index + d)
+  if (!target) return false
+  alignBlock(pane, article, target, place.top)
+  return true
+}
+
+// Return without replacing the DOM. Live diagrams, selection, open details,
+// local annotations and running sandboxed demos stay in the same document.
+export function returnToPlace(page: Page) {
+  const pane = document.querySelector<HTMLElement>('.scroller')
+  const article = pane?.querySelector<HTMLElement>('article[data-ready]')
+  if (!pane || !article || article.dataset.page !== page.path) return false
+  if (!alignPlace(pane, article, page.place)) pane.scrollTop = page.position || 0
+  pane.dispatchEvent(new Event('paper-reflow'))
+  article.dispatchEvent(new Event('paper-jump'))
+  savePlace(page)
+  return true
+}
+
+function followReadingEdge(pane: HTMLElement, article: HTMLElement) {
   let width = article.clientWidth
-  let restore: (() => void) | undefined
   const resizing = () => document.body.classList.contains('resizing')
   function record() {
-    if (!resizing() && article.dataset.ready && width === article.clientWidth)
-      restore = rememberBlock(pane, article)
+    if (resizing() || !article.dataset.ready || width !== article.clientWidth) return
+    const offset = pane.scrollTop
+    const last = targets.get(article)
+    if (last && last.offset === offset && article.contains(last.block)) return
+    const block = offset >= 8 && article.children[atReadingEdge(article, readingEdge(pane))]
+    if (block) targets.set(article, { block, top: block.getBoundingClientRect().top, offset })
+    else targets.delete(article)
   }
   function reset() {
     width = article.clientWidth
-    restore = undefined
+    targets.delete(article)
     record()
   }
   const observer = new ResizeObserver(() => {
-    const next = article.clientWidth
-    if (next === width) return
-    width = next
-    if (!resizing() && article.dataset.ready) {
-      restore?.()
-      record()
-    }
+    const changed = width !== article.clientWidth
+    width = article.clientWidth
+    if (resizing() || !article.dataset.ready) return
+    const last = targets.get(article)
+    // A user scroll or link jump always takes precedence over a late image.
+    if (last && article.contains(last.block) && (changed || last.offset === pane.scrollTop))
+      alignBlock(pane, article, last.block, last.top)
+    else record()
   })
   observer.observe(article)
   pane.addEventListener('scroll', record, { passive: true })
-  article.addEventListener('paper-ready', reset)
+  article.addEventListener('paper-ready', record)
   article.addEventListener('paper-jump', reset)
   document.addEventListener('paper-layout', reset)
   return () => {
     observer.disconnect()
+    targets.delete(article)
     pane.removeEventListener('scroll', record)
-    article.removeEventListener('paper-ready', reset)
+    article.removeEventListener('paper-ready', record)
     article.removeEventListener('paper-jump', reset)
     document.removeEventListener('paper-layout', reset)
+  }
+}
+
+// Reserve space only for images already decoded in this document. Explicit
+// Markdown/HTML dimensions take priority. If a file changed, release the
+// temporary size as soon as the new pixels (or error message) arrive.
+function reserveImages(article: HTMLElement, next: DocumentFragment) {
+  if (!article.querySelector('img[data-local]')) return
+  const sizes = new Map<string, [number, number]>()
+  for (const img of article.querySelectorAll<HTMLImageElement>('img[data-local]')) {
+    if (img.naturalWidth && img.naturalHeight)
+      sizes.set(img.dataset.local!, [img.naturalWidth, img.naturalHeight])
+  }
+  for (const img of next.querySelectorAll<HTMLImageElement>('img[data-local]:not([width]):not([height])')) {
+    const size = sizes.get(img.dataset.local!)
+    if (!size || img.complete) continue
+    img.width = size[0]
+    img.height = size[1]
+    function release() {
+      img.removeEventListener('load', release)
+      img.removeEventListener('error', release)
+      img.removeAttribute('width')
+      img.removeAttribute('height')
+    }
+    img.addEventListener('load', release)
+    img.addEventListener('error', release)
   }
 }
 
@@ -198,7 +298,7 @@ function bookmark(pane: HTMLElement, article: HTMLElement, next: DocumentFragmen
         const top = old.getBoundingClientRect().top
         return () => {
           const target = article.children[index]
-          if (target) pane.scrollTop += Math.round(target.getBoundingClientRect().top - top)
+          if (target) alignBlock(pane, article, target, top)
         }
       }
     }
@@ -206,7 +306,8 @@ function bookmark(pane: HTMLElement, article: HTMLElement, next: DocumentFragmen
   return fallback
 }
 
-export function jump(anchor: string, root = document.querySelector<HTMLElement>('.article')) {
+export function jump(anchor: string, article?: HTMLElement) {
+  const root = article || document.querySelector<HTMLElement>('.article')
   if (!root) return false
   const normalizedAnchor = normalized(anchor)
   const exact =
@@ -218,70 +319,25 @@ export function jump(anchor: string, root = document.querySelector<HTMLElement>(
       (h) => normalized(h.textContent || '') === normalizedAnchor,
     )
   if (!match) return false
-  for (let parent = match.parentElement; parent && parent !== root; parent = parent.parentElement) {
-    if (parent.tagName === 'DETAILS') (parent as HTMLDetailsElement).open = true
+  const move = () => {
+    for (let parent = match.parentElement; parent && parent !== root; parent = parent.parentElement) {
+      if (parent.tagName === 'DETAILS') (parent as HTMLDetailsElement).open = true
+    }
+    match.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'instant' })
   }
-  match.scrollIntoView({ block: 'start' })
-  root.dispatchEvent(new Event('paper-jump'))
+  const pane = root.closest('.scroller')
+  if (article || !pane) {
+    // Initial anchor of a newly opened note already has a file history entry.
+    move()
+    root.dispatchEvent(new Event('paper-jump'))
+  } else navigateReading(pane, move)
   return true
 }
 
-function ZoomPhoto({
-  image,
-  close,
-}: {
-  image: { src: string; alt: string; diagram?: boolean }
-  close: () => void
-}) {
-  const [zoom, setZoom] = useState(1)
+function ZoomPhoto({ image, close }: { image: Picture; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
-    dialog.current?.showModal()
-  }, [])
-  return (
-    <dialog ref={dialog} className="photo" onCancel={close}>
-      <div
-        className="photo-scroller"
-        onClick={(e) => {
-          if (e.currentTarget === e.target) close()
-        }}
-      >
-        <img
-          src={image.src}
-          data-diagram={image.diagram || undefined}
-          alt={image.alt}
-          style={{
-            maxWidth: zoom * 93 + 'vw',
-            maxHeight: zoom * 85 + 'vh',
-            width: zoom > 1 ? zoom * 83 + 'vw' : image.diagram ? '93vw' : undefined,
-          }}
-          onClick={() => setZoom((z) => (z === 1 ? 2 : 1))}
-        />
-      </div>
-      <div className="photo-tools">
-        <button
-          title="缩小"
-          disabled={zoom <= 1}
-          onClick={() => setZoom((z) => Math.max(1, z - 0.5))}
-        >
-          <ZoomOut />
-        </button>
-        <button title="适应窗口" onClick={() => setZoom(1)}>
-          <Scan />
-        </button>
-        <button
-          title="放大"
-          disabled={zoom >= 4}
-          onClick={() => setZoom((z) => Math.min(4, z + 0.5))}
-        >
-          <ZoomIn />
-        </button>
-        <button title="关闭图片" onClick={close}>
-          <X />
-        </button>
-      </div>
-    </dialog>
-  )
+  useEffect(() => openPhoto(dialog.current!, image), [image])
+  return <dialog ref={dialog} className="photo" onClose={close} />
 }
 
 export const Reader = memo(function Reader({
@@ -291,9 +347,11 @@ export const Reader = memo(function Reader({
   version,
   force,
   onRead,
+  setRevision,
   trusted,
   theme,
   setOutline,
+  resolveLink,
   follow,
   notify,
   rememberScroll,
@@ -301,7 +359,7 @@ export const Reader = memo(function Reader({
 }: ReaderProps) {
   const scroller = useRef<HTMLDivElement>(null)
   const paper = useRef<HTMLElement>(null)
-  const [photo, setPhoto] = useState<{ src: string; alt: string; diagram?: boolean }>()
+  const [photo, setPhoto] = useState<Picture>()
   const [issue, setIssue] = useState('')
   const [loading, setLoading] = useState(false)
   const [empty, setEmpty] = useState(false)
@@ -314,19 +372,33 @@ export const Reader = memo(function Reader({
   const live = useRef<DemoSlot[]>([])
   const first = useRef(true)
   const lastText = useRef<string | null>(null)
+  const baseline = useRef<string[] | null>(null)
   const intact = useRef<MutationObserver | null>(null)
   const location = useRef(page)
   location.current = page
 
-  useEffect(() => () => intact.current?.disconnect(), [])
+  useEffect(() => () => {
+    intact.current?.disconnect()
+    setRevision(undefined)
+  }, [setRevision])
 
   useEffect(() => {
-    if (scroller.current && paper.current) return followColumnWidth(scroller.current, paper.current)
+    if (scroller.current && paper.current) return followReadingEdge(scroller.current, paper.current)
   }, [path])
 
   useEffect(() => {
     if (paper.current) return watchDiagrams(paper.current, theme === 'dark', keepReadingPosition)
   }, [path, theme])
+
+  useEffect(() => {
+    if (!paper.current) return
+    const photos = enablePhotos(paper.current)
+    const peek = footnotePreview(paper.current)
+    return () => {
+      photos()
+      peek()
+    }
+  }, [path])
 
   useEffect(() => {
     if (html || !path) return
@@ -362,6 +434,7 @@ export const Reader = memo(function Reader({
       const result = await parseNote(id + '/' + path, source, signal)
       if (signal.aborted) return
       const { headings, chunks } = result
+      const signatures: string[] = []
       const demos: DemoSlot[] = []
       function mountDemos() {
         if (!demos.length && !live.current.length) return
@@ -409,6 +482,11 @@ export const Reader = memo(function Reader({
           demos.push(demo)
           frag = demo.host
         }
+        // Record the static blocks before charts, image error notices and
+        // running demos can alter the DOM. Cache-busting URLs are not edits.
+        if (typeof part === 'string') {
+          for (const block of frag.children) signatures.push(renderedSignature(block))
+        } else signatures.push(blockSignature(JSON.stringify(part)))
         if (staged) staged.append(frag)
         else if (i === 0) {
           article.replaceChildren(frag)
@@ -425,8 +503,11 @@ export const Reader = memo(function Reader({
             else if (anchor) {
               if (article.querySelector('#' + CSS.escape(anchor)) || last) {
                 restored = jump(anchor, article)
+                if (!restored) {
+                  pane.scrollTop = position
+                  notify('未找到对应的小节')
+                }
                 expectedTop = pane.scrollTop
-                if (!restored) notify('未找到对应的小节')
               }
             } else {
               pane.scrollTop = position
@@ -440,12 +521,17 @@ export const Reader = memo(function Reader({
       }
       if (signal.aborted) return
       if (staged) {
+        reserveImages(article, staged)
         const restore = bookmark(pane, article, staged)
         if (!retainDemos(article, staged, live.current, demos)) {
           article.replaceChildren(staged)
           mountDemos()
         }
         restore()
+        // Restoring a paragraph after lines were inserted above it changes
+        // scrollTop. It must not count as a downward user scroll and hide
+        // the freshly displayed update control on the next frame.
+        pane.dispatchEvent(new Event('paper-reflow'))
         setOutline(headings)
         setIssue('')
       } else if (!chunks.length) {
@@ -459,26 +545,38 @@ export const Reader = memo(function Reader({
         if (demos.length && anchor && restored && stillHere()) jump(anchor, article)
       }
       const place = location.current.place
-      if (first.current && place && !anchor && stillHere()) {
+      if (first.current && place && (!anchor || !restored) && stillHere()) {
         // Small insertions from an external editor can shift the paragraph.
         // Probe nearby blocks, then fall back to the old scroll offset.
-        const at = (i: number) => {
-          const node = article.children[i]
-          return node && fingerprint(blockText(node)) === place.fingerprint ? node : undefined
-        }
-        let target = at(place.index)
-        for (let d = 1; !target && d <= 64; d++) target = at(place.index - d) || at(place.index + d)
-        if (target) {
-          pane.scrollTop += Math.round(target.getBoundingClientRect().top - place.top)
-        }
+        alignPlace(pane, article, place)
       }
       first.current = false
+      const previous = baseline.current
+      // An empty file has no paragraph to jump to. An editor may still be
+      // writing it, so keep the last non-empty comparison through a blank read.
+      const groups = previous && signatures.length ? changeGroups(previous, signatures) : []
+      if (groups.length) {
+        // Keep the starting point through a burst of AI saves until the user
+        // dismisses it. Do not re-scroll or carry changes into another note.
+        setRevision({
+          article,
+          groups,
+          dismiss() {
+            baseline.current = signatures
+            setRevision(undefined)
+          },
+        })
+        pane.dispatchEvent(new Event('paper-edited'))
+      } else {
+        if (signatures.length || !previous) baseline.current = signatures
+        setRevision(undefined)
+      }
       lastText.current = source
       intact.current?.disconnect()
       intact.current = observeProse(article, () => {
         intact.current = null
       })
-      if (window.paperAnnotations) snapshots.set(article, { source })
+      snapshots.set(article, { source })
       setEmpty(!source.trim())
       article.dataset.ready = 'true'
       article.dispatchEvent(new Event('paper-ready', { bubbles: true }))
@@ -506,7 +604,7 @@ export const Reader = memo(function Reader({
       job.abort()
       clearTimeout(timer)
     }
-  }, [path, id, version, force, html, root, setOutline, notify, onRead])
+  }, [path, id, version, force, html, root, setOutline, notify, onRead, setRevision])
 
   async function handleLink(e: MouseEvent<HTMLElement>) {
     const target = e.target as Element
@@ -532,10 +630,14 @@ export const Reader = memo(function Reader({
         }
         if (!raw) return
         const next = localLink(id, path, raw, root)
-        if (normalized(next.path) === normalized(path)) {
+        const resolved = resolveLink(next.path)
+        if (next.path === path || resolved === path) {
           if (next.anchor) {
             if (!jump(next.anchor)) notify('未找到对应的小节')
-          } else scroller.current?.scrollTo({ top: 0 })
+          } else if (scroller.current) {
+            const pane = scroller.current
+            navigateReading(pane, () => pane.scrollTo({ top: 0 }))
+          }
         } else if (imageExtension.test(next.path)) {
           setPhoto({
             src: resource(id, next.path),
@@ -545,13 +647,14 @@ export const Reader = memo(function Reader({
           const frame =
             isHTML(next.path) &&
             live.current.find(
-              (item) => item.attachment && normalized(item.attachment) === normalized(next.path),
+              (item) => item.attachment && (item.attachment === next.path ||
+                (resolved && resolved === item.attachment)),
             )
           if (frame) frame.host.dispatchEvent(new Event('paper-expand-demo'))
           else follow(next)
         }
       } else if (img && img.src && img.naturalWidth)
-        setPhoto({ src: img.src, alt: img.alt, diagram: !!img.closest('.diagram-view') })
+        setPhoto(pictureOf(img))
     } catch (error) {
       notify(error instanceof Error ? error.message : String(error))
     }
@@ -608,6 +711,15 @@ export const Reader = memo(function Reader({
             ref={paper}
             hidden={Boolean(issue)}
             onClick={handleLink}
+            onCopy={(e) => {
+              const selection = window.getSelection()
+              if (!selection?.rangeCount || selection.isCollapsed || !e.clipboardData) return
+              const source = formulaSelection(e.currentTarget, selection.getRangeAt(0))
+              if (source) {
+                e.clipboardData.setData('text/plain', source)
+                e.preventDefault()
+              }
+            }}
             onDragStart={(e) => {
               if ((e.target as Element).closest('a')) e.preventDefault()
             }}
@@ -633,11 +745,23 @@ export function NoNotes({
   error,
   choose,
   filters,
+  pick,
 }: {
   error?: string
   choose: () => void
   filters: () => void
+  pick?: () => void
 }) {
+  if (!error && pick) {
+    return (
+      <div className="blank">
+        <FolderOpen />
+        <h3>原笔记已移动或删除</h3>
+        <p>请从文件列表中重新选择一篇笔记。</p>
+        <button className="default" onClick={pick}>搜索笔记</button>
+      </div>
+    )
+  }
   return (
     <div className="blank">
       <FolderOpen />

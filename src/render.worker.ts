@@ -2,6 +2,8 @@ import MarkdownIt from 'markdown-it'
 import { parseDemoBlock, parseLocalFrame } from './demoBlock'
 import { installLocalLinks, typoraRoot } from './localLinks'
 import { diagramBlock } from './diagramSyntax'
+import { delimitedMath, inlineMath } from './inlineMath'
+import katex from 'katex'
 import { full as emoji } from 'markdown-it-emoji'
 import tasks from 'markdown-it-task-lists'
 import mark from 'markdown-it-mark'
@@ -28,15 +30,59 @@ const md = new MarkdownIt({
 })
 md.use(cjk).use(mark).use(sub).use(sup).use(footnote).use(tasks).use(emoji, { shortcuts: {} })
 const math = typeof katexPlugin === 'function' ? katexPlugin : (katexPlugin as any).default
-md.use(math, {
-  throwOnError: false,
-  enableFencedBlocks: true,
+const mathLimits = {
   trust: false,
   maxSize: 20,
   maxExpand: 500,
-})
+}
+md.use(math, { ...mathLimits, throwOnError: false, enableFencedBlocks: true })
 const escape = md.utils.escapeHtml
 const rules = md.renderer.rules
+md.inline.ruler.before('escape', 'delimited_math', (state, silent) => {
+  const match = delimitedMath(state.src, state.pos, state.posMax)
+  if (!match) return false
+  if (!silent) {
+    const token = state.push('delimited_math', 'math', 0)
+    token.content = match.content
+    token.block = match.display
+  }
+  state.pos = match.next
+  return true
+})
+rules.delimited_math = (tokens, i) => {
+  const { content, block } = tokens[i]
+  try {
+    return katex.renderToString(content, { ...mathLimits, displayMode: block, throwOnError: true })
+  } catch {
+    return escape(block ? '[' + content + ']' : '(' + content + ')')
+  }
+}
+
+const literalCode = rules.code_inline!
+rules.code_inline = (tokens, i, opts, env, renderer) => {
+  const { markup, content } = tokens[i]
+  // Double backticks are an explicit escape hatch for literal examples.
+  const tex = markup === '`' && inlineMath(content)
+  if (tex) {
+    try {
+      const html = katex.renderToString(tex, {
+        ...mathLimits,
+        throwOnError: true,
+        strict: 'ignore',
+      })
+      return (
+        '<span class="inline-formula" role="math" aria-label="' +
+        escape(content) +
+        '">' +
+        html +
+        '</span>'
+      )
+    } catch {
+      // Don't replace working code with an error from the typesetter.
+    }
+  }
+  return literalCode(tokens, i, opts, env, renderer)
+}
 const originalFence = rules.fence!
 rules.fence = (tokens, i, opts, env, renderer) => {
   const lang = tokens[i].info.trim().split(/\s+/)[0]
@@ -97,7 +143,11 @@ function render(raw: string, demos: boolean): RenderResult {
     if (token.type === 'heading_open' && inline?.children) {
       const title =
         inline.children
-          .filter((c) => ['text', 'code_inline', 'math_inline', 'image', 'emoji'].includes(c.type))
+          .filter((c) =>
+            ['text', 'code_inline', 'math_inline', 'delimited_math', 'image', 'emoji'].includes(
+              c.type,
+            ),
+          )
           .map((c) => c.content)
           .join('')
           .trim() || inline.content

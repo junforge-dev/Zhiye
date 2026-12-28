@@ -1,6 +1,7 @@
 import type { DemoBlock } from './demoBlock'
 import type { DiagramBlock } from './diagramSyntax'
 import { windows, postWindows } from './platform'
+import { withinLibrary } from './localLinks'
 
 export type ReadingStyle = {
   font: 'sans' | 'serif' | 'kai'
@@ -92,8 +93,9 @@ export function decode(text: string) {
 export function localLink(id: string, path: string, link: string, root = '') {
   const current = new URL(resource(id, path))
   if (windows) link = link.replace(/\\|%5c/gi, '/').replace(/^([a-z]:\/)/i, '/$1')
-  const url = new URL(link, current)
   const outside = new Error('仅支持笔记文件夹内的路径')
+  if (!withinLibrary(path, link)) throw outside
+  const url = new URL(link, current)
   if (
     url.protocol !== current.protocol ||
     url.host !== current.host ||
@@ -102,6 +104,7 @@ export function localLink(id: string, path: string, link: string, root = '') {
   )
     throw outside
   const absolute = decode(url.pathname).normalize('NFC')
+  if (absolute.split('/').includes('..')) throw outside
   const base = (windows ? '/' : '') + root.normalize('NFC').replace(/\/$/, '') + '/'
   const rooted = windows
     ? normalized(absolute).startsWith(normalized(base))
@@ -173,7 +176,9 @@ export function indexNotes(lib: Pick<Library, 'files' | 'demo'>) {
   const folders = new Map<string, FileEntry>()
   const roots: FileEntry[] = []
   const searchable: FileEntry[] = []
-  const names = new Map<string, string>()
+  // An explicit local link may use different casing. Resolve it only if
+  // unambiguous. History, annotations and refresh always use the exact path.
+  const aliases = new Map<string, string | null>()
   const byPath = new Map<string, FileEntry>()
   for (const path of lib.files) {
     const parts = path.split('/')
@@ -200,7 +205,7 @@ export function indexNotes(lib: Pick<Library, 'files' | 'demo'>) {
     const key = normalized(path)
     const leaf = { path, key, depth: parts.length - 1, name: parts.at(-1)! }
     siblings.push(leaf)
-    names.set(key, path)
+    aliases.set(key, aliases.has(key) && aliases.get(key) !== path ? null : path)
     byPath.set(path, leaf)
   }
   function order(a: FileEntry, b: FileEntry) {
@@ -220,6 +225,9 @@ export function indexNotes(lib: Pick<Library, 'files' | 'demo'>) {
     }
   }
   sort(roots)
-  return { roots, searchable, names, folders, byPath }
+  function resolveLink(path: string) {
+    return byPath.get(path)?.path ?? aliases.get(normalized(path))
+  }
+  return { roots, searchable, resolveLink, folders, byPath }
 }
 export type Index = ReturnType<typeof indexNotes>

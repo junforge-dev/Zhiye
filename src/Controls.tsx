@@ -1,5 +1,5 @@
 import { AnnotationTabs, AnnotationList, type AnnotationPanel } from './AnnotationPanel'
-import { shortcut, revealLabel, windows } from './platform'
+import { shortcut, shiftShortcut, revealLabel, windows } from './platform'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useSearchInput } from './useSearchInput'
 import { SidebarGrip } from './Layout'
@@ -37,8 +37,48 @@ import {
   normalized,
 } from './model'
 import { jump } from './Reader'
+import { ChangeNavigator } from './ChangeNavigator'
+import type { Revision } from './changes'
+
+// A transform avoids relayout and keeps long articles out of React's scroll path.
+function ReadingProgress() {
+  const line = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const node = line.current
+    const pane = document.querySelector<HTMLElement>('.scroller')
+    const article = pane?.querySelector('article')
+    if (!node || !pane || !article) return
+    let frame = 0
+    let last = -1
+    function schedule() {
+      if (frame) return
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        const range = pane!.scrollHeight - pane!.clientHeight
+        const ratio = range < 2 ? 0 : Math.max(0, Math.min(1, pane!.scrollTop / range))
+        node!.style.transform = 'scaleX(' + ratio + ')'
+        const percent = Math.round(100 * ratio)
+        if (last !== percent) node!.setAttribute('aria-valuenow', String(percent))
+        last = percent
+        node!.hidden = range < 2
+      })
+    }
+    const size = new ResizeObserver(schedule)
+    size.observe(pane)
+    size.observe(article)
+    pane.addEventListener('scroll', schedule, { passive: true })
+    schedule()
+    return () => {
+      size.disconnect()
+      pane.removeEventListener('scroll', schedule)
+      cancelAnimationFrame(frame)
+    }
+  }, [])
+  return <div ref={line} role="progressbar" aria-label="阅读进度" className="reading-progress" />
+}
 
 export function Toolbar({
+  revision,
   returning,
   hidden,
   library,
@@ -53,11 +93,14 @@ export function Toolbar({
   favorite,
   back,
   forward,
+  localBack,
+  localForward,
   act,
   toggle,
   menu,
   trusted,
 }: {
+  revision?: Revision
   returning: boolean
   hidden: boolean
   library: string
@@ -72,6 +115,8 @@ export function Toolbar({
   favorite: boolean
   back: boolean
   forward: boolean
+  localBack: boolean
+  localForward: boolean
   act: (action: string) => void
   toggle: (menu: Menu) => void
   menu: Menu
@@ -121,25 +166,29 @@ export function Toolbar({
         </button>
       )}
       {returning ? (
-        <button className="review-return" title="返回复习  ⇧ ⌘ R" onClick={() => act('reviewBack')}>
+        <button
+          className="review-return"
+          title={'返回复习  ' + shiftShortcut('R')}
+          onClick={() => act('reviewBack')}
+        >
           <ArrowLeft />
           返回复习
         </button>
       ) : (
         <>
           <button
-            className="history"
+            className="history history-back"
             onClick={() => act('back')}
-            title={`后退  ${shortcut('[')}`}
+            title={`${localBack ? '回到原处' : '后退'}  ${shortcut('[')}`}
             aria-label="后退"
             disabled={!back}
           >
             <ChevronLeft />
           </button>
           <button
-            className="history"
+            className="history history-forward"
             onClick={() => act('forward')}
-            title={`前进  ${shortcut(']')}`}
+            title={`${localForward ? '回到跳转处' : '前进'}  ${shortcut(']')}`}
             aria-label="前进"
             disabled={!forward}
           >
@@ -160,6 +209,7 @@ export function Toolbar({
         )}
         <span className="truncate crumb-current">{leaf || library}</span>
       </div>
+      {revision && <ChangeNavigator revision={revision} />}
       {page && (
         <button
           className="favorite-note"
@@ -290,6 +340,7 @@ export function Toolbar({
           {fullScreen ? <Minimize /> : <Maximize />}
         </button>
       )}
+      {page && !html && <ReadingProgress key={page} />}
     </header>
   )
 }

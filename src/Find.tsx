@@ -1,58 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Search, ChevronUp, ChevronDown, X } from 'lucide-react'
 import { useSearchInput } from './useSearchInput'
-import { textMatches } from './textMatches'
+import { makeIndex } from './findIndex'
+import { navigateReading } from './Reader'
 import { native } from './model'
-
-// Build the index only while Find is in use. Inline emphasis does not split a match.
-function makeIndex(article: HTMLElement) {
-  const nodes: Text[] = [],
-    starts: number[] = [],
-    parts: string[] = []
-  const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT)
-  let node: Node | null
-  let length = 0
-  while ((node = walker.nextNode())) {
-    const text = node as Text
-    if (
-      !text.length ||
-      text.parentElement?.closest(
-        '.katex-mathml,button,script,style,[data-image-error],[data-skip-find]',
-      )
-    )
-      continue
-    nodes.push(text)
-    starts.push(length)
-    parts.push(text.data)
-    length += text.length
-  }
-  const plain = parts.join('')
-  const point = (index: number) => {
-    let lo = 0,
-      hi = starts.length
-    while (lo + 1 < hi) {
-      const mid = Math.floor((lo + hi) / 2)
-      if (starts[mid] <= index) lo = mid
-      else hi = mid
-    }
-    return { node: nodes[lo], offset: index - starts[lo] }
-  }
-  return (needle: string) => {
-    const matches = textMatches(plain, needle)
-    return {
-      count: matches.count,
-      range: (i: number) => {
-        const { start, end } = matches.at(i)
-        const a = point(start),
-          b = point(end)
-        const r = new Range()
-        r.setStart(a.node, a.offset)
-        r.setEnd(b.node, b.offset + 1)
-        return r
-      },
-    }
-  }
-}
+import { formulaSelection } from './annotationDom'
 
 function clearHighlights() {
   CSS.highlights?.delete('paper-hit')
@@ -69,12 +21,18 @@ export function FindPanel({
 }) {
   const { field, text, setText, handlers } = useSearchInput(initial)
   const [here, setHere] = useState(0)
+  const searchGroup = useRef(Symbol())
   const [status, setStatus] = useState('')
   const index = useRef<ReturnType<typeof makeIndex> | null>(null)
   const results = useRef<ReturnType<ReturnType<typeof makeIndex>> | null>(null)
   const [revision, refresh] = useState(0)
   useLayoutEffect(() => {
-    const selected = window.getSelection()?.toString().trim()
+    const selection = window.getSelection()
+    const article = document.querySelector<HTMLElement>('article.article')
+    const raw = article && selection?.rangeCount && !selection.isCollapsed
+      ? formulaSelection(article, selection.getRangeAt(0))
+      : undefined
+    const selected = (raw ?? selection?.toString())?.trim()
     if (!initial && selected && selected.length < 100 && !selected.includes('\n')) setText(selected)
     field.current?.focus()
   }, [])
@@ -121,7 +79,9 @@ export function FindPanel({
           ? Math.max(area.top + 64, find.bottom + 12)
           : area.top + 64
       if (rect.top < top || rect.bottom > area.bottom - 32)
-        scroller.scrollTop += rect.top - area.top - area.height * 0.38
+        navigateReading(scroller, () => {
+          scroller.scrollTop += rect.top - area.top - area.height * 0.38
+        }, searchGroup.current)
       const overflow = match.startContainer.parentElement?.closest('pre,table')
       if (overflow) {
         const bounds = overflow.getBoundingClientRect()

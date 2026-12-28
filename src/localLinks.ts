@@ -4,6 +4,25 @@ export const imageExtension = /\.(?:apng|avif|bmp|gif|heic|heif|ico|jpe?g|png|sv
 const noteExtension = /\.(?:md|markdown|mdown|mkd|html?)$/i
 const remote = /^(?:[a-z][a-z\d+.-]+:|\/\/)/i
 
+// URL resolution silently clamps parent segments at the origin. Count them
+// first, or ../README.md in a root note would open the *local* README.md.
+// This is shared by desktop, iOS, linked images, demos and share snapshots.
+export function withinLibrary(note: string, link: string) {
+  const path = link.replace(/[\t\r\n]/g, '').trim().split(/[?#]/, 1)[0]
+    .replace(/\\|%5c|%2f/gi, '/')
+    .replace(/^(?:[a-z][a-z0-9+.-]*:)?\/\/[^/]*/i, '')
+  let depth = path.startsWith('/') ? 0 : note.split('/').length - 1
+  for (const part of path.split('/')) {
+    const name = part.replace(/%2e/gi, '.')
+    if (!name || name === '.') continue
+    if (name === '..') {
+      if (depth === 0) return false
+      depth--
+    } else depth++
+  }
+  return true
+}
+
 // Only read this one scalar. Do not interpret aliases, tags or complex YAML.
 // Typora treats /x as relative to the configured local root, and leaves ./x alone.
 export function typoraRoot(front = '') {

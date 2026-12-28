@@ -4,9 +4,9 @@ export type Reading = { favorites: string[]; recent: Page[] }
 export const maxFavorites = 1000
 
 // Some editors write a new file in another folder and delete the original.
-// Only follow an unambiguous, newly appearing name in this library. This
-// changes what is displayed, never the location of a saved annotation.
-export function newPathForNote(path: string, previous: string[], next: string[]) {
+// A unique name is a candidate only. The caller must check the original
+// source before following it. Never move saved annotations here.
+export function moveCandidate(path: string, previous: string[], next: string[]) {
   const name = path.slice(path.lastIndexOf('/') + 1)
   const sameName = (item: string) => item === name || item.endsWith('/' + name)
   if (!previous.includes(path) || previous.some((p) => p !== path && sameName(p))) return

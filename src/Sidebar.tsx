@@ -1,6 +1,6 @@
 import { hasReviews, type Reviews } from './useReviews'
 import { ReviewQueue } from './ReviewPane'
-import { windows, shortcut } from './platform'
+import { windows, shortcut, shiftShortcut } from './platform'
 import {
   useMemo,
   useLayoutEffect,
@@ -300,7 +300,8 @@ export function Sidebar({
     </label>
   )
   function pick(id: string) {
-    reviews.select(id)
+    if (reviews.view === 'rhythm') reviews.select(id)
+    else reviews.openCard(id)
     if (matchMedia('(max-width: 840px)').matches) act('sidebar')
   }
   function changeView(value: typeof view) {
@@ -336,7 +337,8 @@ export function Sidebar({
         title={
           '复习' +
           (reviews.groups.due.length ? ' · ' + reviews.groups.due.length + ' 条待复习' : '') +
-          '  ⇧ ⌘ R'
+          '  ' +
+          shiftShortcut('R')
         }
       >
         <Repeat2 />
@@ -383,7 +385,7 @@ export function Sidebar({
           <X />
         </button>
       ) : (
-        <kbd>⌘ K</kbd>
+        <kbd>{shortcut('K')}</kbd>
       )}
     </label>
   )
@@ -397,7 +399,7 @@ export function Sidebar({
       inert={hide}
     >
       <div className="sidebar-top">
-        {windows ? searchField : <span className="stretch" />}
+        {windows ? reviewing ? reviewSearch : searchField : <span className="stretch" />}
         <button
           aria-label="隐藏侧边栏"
           title={`隐藏侧边栏  ${shortcut('B')}`}
@@ -416,7 +418,7 @@ export function Sidebar({
               className="open-folder folder-title"
               aria-label="打开文件夹"
               onClick={() => act('choose')}
-              title={name + ' · 打开文件夹  ⌘ O'}
+              title={name + ' · 打开文件夹  ' + shortcut('O')}
             >
               <span className="library-name truncate">{name}</span>
               <ChevronDown />

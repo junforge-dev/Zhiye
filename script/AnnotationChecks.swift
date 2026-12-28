@@ -468,6 +468,8 @@
 
         ### 边缘与细节
 
+        目标间距为 `targetSpacingMm = 1 / ‖M⁻¹ · e_axis‖`，实际误差为 `|x − y|`。
+
         改变窗位时，图像中**同一种组织**看起来可能更亮，也可能更暗。
         """#
       try Data(source.utf8).write(to: file)
@@ -547,6 +549,30 @@
         """#)
       try await expect("distinctLines(inkPath('highlight'),false)", "line gap survives reflow", 20)
       try await js("clearFormulaTest()")
+      try await js(
+        """
+        window.pickSpacing = () => {
+          const p = q('article .inline-formula').parentElement
+          p.scrollIntoView({block:'center'})
+          const range = new Range()
+          range.selectNodeContents(p)
+          const sel=getSelection()
+          sel.removeAllRanges();sel.addRange(range)
+          p.dispatchEvent(new MouseEvent('mouseup',{bubbles:true,button:0}))
+        }
+        pickSpacing()
+        """)
+      try await expect("q('.ink-set-comment')", "select the typeset fraction", 22)
+      try await click(".ink-set-comment")
+      try await expect(
+        "q('.ink-writing-quote')?.title==='目标间距为 targetSpacingMm = 1 / ‖M⁻¹ · e_axis‖，实际误差为 |x − y|。'",
+        "annotation keeps original norm and fraction in reading order", 18)
+      try await click(".ink-actions [aria-label=取消]")
+      try await js("pickSpacing()")
+      try await expect("q('.ink-set-underline')", "select fraction and absolute value", 20)
+      try await click(".ink-set-underline")
+      try await expect("inkPath('underline')?.getAttribute('d')", "saved formula is located in the rendered article", 36)
+      try await capture("ink-code-math")
       guard try Data(contentsOf: file) == Data(source.utf8) else {
         throw NSError(domain: "Formula selection changed the note", code: 1)
       }
@@ -583,7 +609,13 @@
         结合 [相关笔记](波形与延迟.md) 和 `示例数据` 核对结论。
 
         复习时尝试解释原因。
-        """ + String(repeating: "\n\n继续观察画面，记录亮暗区域的变化。", count: 20)
+
+        ## 再做一次对照
+
+        固定窗位，只缩小窗宽。找出先变成纯黑和纯白的区域，再与原图逐一比较。
+
+        **回想一下**　为什么局部的反差更强了，整幅图里能分辨的层次却可能变少？
+        """ + (1...20).map { "\n\n第 \($0) 组观察记录　比较亮部与暗部的变化。" }.joined()
       let raw = Data(text.utf8)
       try raw.write(to: file)
       try await fit(1536, 1024)

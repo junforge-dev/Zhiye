@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useSearchInput } from './useSearchInput'
+import { windows } from './platform'
 import {
   Search,
   Undo2,
@@ -215,7 +216,8 @@ export function AnnotationList({
           )}
           <div className="ink-history">
             <button
-              title="撤销标注  ⌘Z"
+              title={windows ? '撤销标注  Ctrl+Z' : '撤销标注  ⌘Z'}
+              aria-keyshortcuts={windows ? 'Control+Z' : 'Meta+Z'}
               aria-label="撤销标注"
               disabled={panel.busy || !panel.history.undo}
               onClick={() => panel.back('undo')}
@@ -223,7 +225,8 @@ export function AnnotationList({
               <Undo2 />
             </button>
             <button
-              title="重做标注  ⇧⌘Z"
+              title={windows ? '重做标注  Ctrl+Y' : '重做标注  ⇧⌘Z'}
+              aria-keyshortcuts={windows ? 'Control+Y Control+Shift+Z' : 'Shift+Meta+Z'}
               aria-label="重做标注"
               disabled={panel.busy || !panel.history.redo}
               onClick={() => panel.back('redo')}

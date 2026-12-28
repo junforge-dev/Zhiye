@@ -28,13 +28,20 @@ export function inkRows(parts: Range[], sheet: DOMRect, bounds: Bounds = new Map
     let rect = bounds.get(element)
     if (!rect) {
       rect = element.getBoundingClientRect()
+      if (element.matches('.katex-html > :is(.katex-base,.base)')) {
+        // The extra scroll padding protects overhanging glyphs, but must
+        // not join the highlight to the line above or below.
+        const style = getComputedStyle(element)
+        const x = parseFloat(style.paddingLeft), y = parseFloat(style.paddingTop)
+        if (x || y) rect = new DOMRect(rect.left + x, rect.top + y, rect.width - x * 2, rect.height - y * 2)
+      }
       bounds.set(element, rect)
     }
     return rect
   }
   let previous: Element | null | undefined
   for (const part of parts) {
-    const parent = part.startContainer.parentElement
+    const parent = part.startContainer instanceof Element ? part.startContainer : part.startContainer.parentElement
     if (!parent) continue
     const block = parent.closest(
       'p,li,td,th,pre,h1,h2,h3,h4,h5,h6,summary,figcaption,dt,dd,blockquote',
@@ -45,9 +52,9 @@ export function inkRows(parts: Range[], sheet: DOMRect, bounds: Bounds = new Map
     // common base is a single inline box, even across several text runs.
     const base = parent.closest('.katex-html > :is(.katex-base,.base)')
     const formula = base && rectFor(base)
-    for (const rect of part.getClientRects()) {
-      const left = Math.max(sheet.left, clip.left, rect.left)
-      const right = Math.min(sheet.right, clip.right, rect.right)
+    for (const rect of formula && parent === base ? [formula] : part.getClientRects()) {
+      const left = Math.max(sheet.left, clip.left, rect.left, formula?.left ?? -Infinity)
+      const right = Math.min(sheet.right, clip.right, rect.right, formula?.right ?? Infinity)
       if (right - left < 0.1 || rect.height <= 0) continue
       const top = Math.min(rect.top, formula?.top ?? rect.top)
       const bottom = Math.max(rect.bottom, formula?.bottom ?? rect.bottom)

@@ -15,6 +15,7 @@ import {
   type Topic,
 } from './review'
 
+export type ReviewView = 'cards' | 'schedule' | 'rhythm'
 type Overlay =
   | { kind: 'add'; text: string; link?: NoteLink; comment?: string }
   | { kind: 'manage'; item: Topic; choose?: boolean }
@@ -22,13 +23,18 @@ type Overlay =
 type Change = { message: string; items: Topic[]; next?: string; from?: string }
 type Undo = { items: Topic[]; focus?: string; message: string; day: string; expires?: number }
 
-export const hasReviews = !windows && window.paperReviews === true
+export const hasReviews = window.paperReviews === true
+export const reviewPermissionHint = windows
+  ? '请在「设置 → 系统 → 通知」中允许纸页发送通知。'
+  : '请在「系统设置 → 通知 → 纸页」中允许通知。'
 export type Reviews = ReturnType<typeof useReviews>
 const stringify = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 export function useReviews(notify: (s: string) => void) {
   const [mode, setMode] = useState<'reading' | 'review' | 'lookup' | 'linked'>('reading')
   const [lookup, setLookup] = useState('')
+  const [view, setView] = useState<ReviewView>('cards')
+  const [calendarDate, setCalendarDate] = useState<string>()
   const [selected, select] = useState<string>()
   const [dialog, setDialog] = useState<Overlay>()
   const [today, setToday] = useState(() => localDay())
@@ -49,9 +55,29 @@ export function useReviews(notify: (s: string) => void) {
     [selected, list.items],
   )
   const current = chosen || groups.due[0]
+  const rhythmTopic = current || groups.future[0] || groups.paused[0]
+  const highlighted = view === 'schedule' ? undefined : view === 'rhythm' ? rhythmTopic : current
   const reviewing = mode === 'review'
   const inspecting = mode === 'lookup'
   const undo = previous?.day === today ? previous : undefined
+
+  // Keep native Undo with the first responder while editing a question or
+  // searching the queue. Only a visible review can claim this menu command.
+  const canUndoReview = reviewing && !!undo && !busy && !dialog
+  useEffect(() => {
+    if (!hasReviews || windows || !canUndoReview) return
+    const report = (undo: boolean) => void native('reviewControls', { undo }).catch(() => {})
+    const sync = () =>
+      report(!document.activeElement?.closest('input,textarea,[contenteditable=true]'))
+    document.addEventListener('focusin', sync, true)
+    document.addEventListener('focusout', sync, true)
+    sync()
+    return () => {
+      document.removeEventListener('focusin', sync, true)
+      document.removeEventListener('focusout', sync, true)
+      report(false)
+    }
+  }, [canUndoReview])
 
   // The reading confirmation follows the user into review without starting
   // its timer over. A later edit replaces this one-step undo.
@@ -111,10 +137,12 @@ export function useReviews(notify: (s: string) => void) {
     }
     document.addEventListener('visibilitychange', onVisible)
     document.addEventListener('paper-review-refresh', onVisible)
+    if (windows) window.addEventListener('focus', onVisible)
     return () => {
       clearTimeout(timer)
       document.removeEventListener('visibilitychange', onVisible)
       document.removeEventListener('paper-review-refresh', onVisible)
+      if (windows) window.removeEventListener('focus', onVisible)
     }
   }, [refresh])
 
@@ -123,9 +151,20 @@ export function useReviews(notify: (s: string) => void) {
     setMode('review')
     setLookup('')
     if (reset) {
+      setView('cards')
+      setCalendarDate(undefined)
       position.current = undefined
       select(undefined)
     }
+  }
+  function openCard(id: string) {
+    select(id)
+    setView('cards')
+  }
+  function openDate(day: string) {
+    // A selection of "today" follows the local clock across midnight.
+    setCalendarDate(day === today ? undefined : day)
+    setView('schedule')
   }
   function read() {
     setMode('reading')
@@ -159,7 +198,7 @@ export function useReviews(notify: (s: string) => void) {
     if (!lock.current) setDialog(undefined)
   }
 
-  // Publish an edit and advance only after the Mac confirms its atomic save.
+  // Publish an edit and advance only after the native host confirms its atomic save.
   async function persist(items: Topic[], reminder = list.reminder) {
     if (lock.current) throw new Error('正在保存，请稍候')
     if (!loaded || issue) throw new Error(issue || '正在读取清单，请稍候')
@@ -242,10 +281,10 @@ export function useReviews(notify: (s: string) => void) {
     }
   }
   async function reminder(value: Reminder) {
+    const status = value.enabled ? await native<string>('reviewRequest') : ''
     if (value.enabled) {
-      const status = await native<string>('reviewRequest')
-      if (status !== 'allowed') {
-        const message = '请在「系统设置 → 通知 → 纸页」中允许通知。应用内提醒仍可使用。'
+      if (status !== 'allowed' && status !== 'running') {
+        const message = reviewPermissionHint + '仍可在侧栏查看复习数量。'
         setAlertIssue(message)
         throw new Error(message)
       }
@@ -253,10 +292,23 @@ export function useReviews(notify: (s: string) => void) {
     setAlertIssue('')
     await persist(list.items, value)
     setDialog(undefined)
-    notify(value.enabled ? '有到期重点时将在 ' + value.time + ' 提醒' : '已关闭系统提醒')
+    notify(
+      !value.enabled
+        ? '已关闭系统提醒'
+        : status === 'running'
+          ? '纸页运行时，将在 ' + value.time + ' 提醒'
+          : '有可复习的重点时，将在 ' + value.time + ' 提醒',
+    )
   }
   return {
     mode,
+    view,
+    setView,
+    highlighted,
+    rhythmTopic,
+    openCard,
+    calendarDate: calendarDate ?? today,
+    openDate,
     reviewing,
     inspecting,
     lookup,

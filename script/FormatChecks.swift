@@ -251,6 +251,90 @@
         "the example has a working HTML file and valid math", 50)
       try await js("q('.demo-slot').scrollIntoView({block:'center'})")
       try await capture("formats-sample")
+
+      let formulaSample = #"""
+        # 采样间距与体素
+
+        用 `voxelCenterRangeOnAxis` 计算跨度 `lengthMm`，再沿目标轴放置采样点。
+
+        ## 沿目标轴采样
+
+        创建 `createGridAxis` 时，**先区分三个方向**。直接对 `‖C‖/‖R‖/‖K‖` 求平均，会把 `0.5×0.5×5 mm` 的间距简化成 `2 mm`。
+
+        沿目标轴前进 `1 mm`，用 `M⁻¹` 算出索引位移的模长 `‖M⁻¹ · e_axis‖`。
+
+        目标间距为 `targetSpacingMm = 1 / ‖M⁻¹ · e_axis‖`，单位是 `mm/格`。
+
+        比较绝对误差 `|x − y|` 和阈值 `0.1 mm`，再计算 `intervals = min(2047, ceil(lengthMm / targetSpacingMm))`。
+
+        \[
+        \left| \Delta s \right| = \left| \frac{L}{N} - \frac{1}{\lVert M^{-1} \cdot e_{\mathrm{axis}}\rVert} \right|
+        \]
+
+        ```ts
+        // 计算目标轴上的采样间隔
+        const distance = Math.abs(x - y)
+        const intervals = Math.min(2047, Math.ceil(lengthMm / targetSpacingMm))
+        ```
+
+        对照 `a || b`、`foo_bar`、``|x|`` 和 \( |x-y| \)，还有 $x^2+y^2$。
+
+        保留 \[说明\]、`|x`、`a | b` 和 `cat file | grep abc`。
+        """#
+      try formulaSample.write(to: note, atomically: true, encoding: .utf8)
+      try await js("all('.tree-row').find(x=>x.textContent==='波形与延迟.md').click()")
+      try await expect("q('article[data-ready] h1')?.innerText==='采样间距与体素'", "math sample loaded", 40)
+      try await expect(
+        "all('article .inline-formula').length===11 && all('article .katex').length===14 && !q('.katex-error') && q('.katex-display .katex-html')",
+        "norms, units, inverse and inline and display TeX", 12)
+      try await expect(
+        #"['a || b','|x|','foo_bar','|x','a | b','cat file | grep abc','createGridAxis'].every(t=>all('article code').some(c=>c.textContent===t)) && q('article').innerText.includes('[说明]') && q('article pre .hljs-keyword')"#,
+        "ordinary code, double backticks, escaped text and fenced syntax highlighting", 8)
+      try await expect("document.fonts.status==='loaded' && q('article .inline-formula .mfrac,article .inline-formula .katex-mfrac')", "loaded math fonts and fraction", 20)
+      try await capture("math-dark")
+      try await js(
+        """
+        window.copyMath = function(whole) {
+          const el = all('.inline-formula').find(n=>n.getAttribute('aria-label').startsWith('targetSpacingMm'))
+          const range = document.createRange()
+          range.selectNodeContents(whole ? el.parentElement : el)
+          const sel = getSelection()
+          sel.removeAllRanges(); sel.addRange(range)
+          const data = new DataTransfer()
+          const e = new Event('copy',{bubbles:true,cancelable:true})
+          Object.defineProperty(e, 'clipboardData', {value:data})
+          el.dispatchEvent(e)
+          const value = data.getData('text/plain')
+          sel.removeAllRanges()
+          return e.defaultPrevented && value
+        }
+        """)
+      try await expect(
+        "copyMath(false)==='targetSpacingMm = 1 / ‖M⁻¹ · e_axis‖' && copyMath(true)==='目标间距为 targetSpacingMm = 1 / ‖M⁻¹ · e_axis‖，单位是 mm/格。'",
+        "copy original spelling in fractions and prose", 0)
+      try await js("paperEvent('find')")
+      try await expect("q('#find')", "open find for original subscript", 8)
+      try await js(
+        """
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(q('#find'),'e_axis')
+        q('#find').dispatchEvent(new Event('input',{bubbles:true}))
+        """)
+      try await expect("q('.find small').textContent.replaceAll(' ','')==='1/2'", "find indexes each original expression once", 15)
+      try await click(".find [aria-label=关闭查找]")
+      try await click(".aa")
+      try await click(".swatches .light")
+      try await click(".aa")
+      try await js("getSelection().removeAllRanges(); q('.scroller').scrollTop = 0")
+      try await capture("math-light")
+      try await fit(450, 780)
+      try await expect(
+        "q('.scroller').scrollWidth<=q('.scroller').clientWidth+1 && q('article pre').scrollWidth>q('article pre').clientWidth",
+        "long code scrolls within its block at narrow widths", 16)
+      try await capture("math-narrow")
+      guard try String(contentsOf: note, encoding: .utf8) == formulaSample else {
+        throw ReaderError.message("Formula rendering changed the test file")
+      }
+      output("PASS markdown preserved byte for byte")
       try await expect("!problems.length", "no JS errors", 0)
     }
   }

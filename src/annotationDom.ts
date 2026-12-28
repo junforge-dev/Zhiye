@@ -1,10 +1,16 @@
 import { createMarkKey, type Annotation, type Excerpt } from './annotationCore'
-import { localSelection, restoreLocal } from './annotationRange'
+import { localSelection, restoreLocal, selectionWithMath } from './annotationRange'
 
 // The snapshot just identifies the active render and detects edits made in
 // another program. The Markdown source is never part of a stored mark.
 type ReadingSnapshot = { source: string }
 export const snapshots = new WeakMap<HTMLElement, ReadingSnapshot>()
+
+export function formulaSelection(article: HTMLElement, range: Range) {
+  const snapshot = snapshots.get(article)
+  if (snapshot && article.contains(range.commonAncestorContainer) && article.querySelector('.inline-formula'))
+    return selectionWithMath(article, snapshot, range)
+}
 
 export interface Placement {
   item: Annotation

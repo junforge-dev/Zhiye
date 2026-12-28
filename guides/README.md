@@ -1,6 +1,6 @@
 # 纸页使用指南
 
-[返回项目首页](../README.md) · [下载与安装](../README.md#下载与安装) · [阅读排版](#按自己的习惯阅读) · [交互演示](#在笔记里插入交互演示) · [快捷键](#常用快捷键) · [构建](#从源码构建)
+[返回项目首页](../README.md) · [下载与安装](../README.md#下载与安装) · [复习日程与节奏](#用问题复习) · [阅读排版](#按自己的习惯阅读) · [交互演示](#在笔记里插入交互演示) · [快捷键](#常用快捷键) · [构建](#从源码构建)
 
 ## 打开自己的笔记
 
@@ -11,7 +11,7 @@
 <details>
 <summary>Windows 运行环境、全屏和卸载</summary>
 
-两个 Windows 包都兼容 x64 和 ARM64，无需另选处理器型号。Windows 11 24H2 及以上的 ARM 电脑可原生运行。[查看安装、全屏、还原和卸载测试记录](https://github.com/junforge-dev/Zhiye/actions/runs/51738902830)。
+两个 Windows 包都兼容 x64 和 ARM64，无需另选处理器型号。Windows 11 24H2 及以上的 ARM 电脑可原生运行。[查看安装、全屏、还原和卸载测试记录](https://github.com/junforge-dev/Zhiye/actions/runs/52240454941)。
 
 - 运行需要 .NET Framework 4.8 或更高版本和 Microsoft Edge WebView2。若缺少 WebView2，请从[微软官方下载页](https://developer.microsoft.com/microsoft-edge/webview2/#download-section)安装 Evergreen 运行时。
 - 按 **F11** 进入或退出全屏，也可按 **Esc** 恢复原窗口。打开菜单、页内查找或图片预览时，**Esc** 优先关闭浮层。
@@ -22,18 +22,18 @@
 <details>
 <summary>核对下载来源与 SHA-256</summary>
 
-Windows 包未做发布者签名，Mac 包为临时签名、未经 Apple 公证。系统可能提示无法识别开发者。请从本仓库的 [Releases](https://github.com/junforge-dev/Zhiye/releases/latest) 下载，在下载目录运行对应命令，逐字核对 [SHA256SUMS.txt](https://github.com/junforge-dev/Zhiye/releases/download/v1.17.1/SHA256SUMS.txt) 中同名文件的哈希值。来源不明或校验失败时请勿打开。
+Windows 包未做发布者签名，Mac 包为临时签名、未经 Apple 公证。系统可能提示无法识别开发者。请从本仓库的 [Releases](https://github.com/junforge-dev/Zhiye/releases/latest) 下载，在下载目录运行对应命令，逐字核对 [SHA256SUMS.txt](https://github.com/junforge-dev/Zhiye/releases/download/v1.21.0/SHA256SUMS.txt) 中同名文件的哈希值。来源不明或校验失败时请勿打开。
 
 Windows PowerShell
 
 ```powershell
-Get-FileHash .\Zhiye-1.17.1-Windows-* -Algorithm SHA256 | Format-List Path, Hash
+Get-FileHash .\Zhiye-1.21.0-Windows-* -Algorithm SHA256 | Format-List Path, Hash
 ```
 
 Mac 终端
 
 ```sh
-shasum -a 256 Zhiye-1.17.1-macOS-arm64.dmg
+shasum -a 256 Zhiye-1.21.0-macOS-arm64.dmg
 ```
 
 </details>
@@ -62,7 +62,7 @@ Mac 版可以把当前笔记发布为网页，读者用浏览器就能打开。*
 3. **发给读者。** 点击「创建链接」，复制链接或展示二维码。读者可以在网页中调整排版、浏览目录、放大图表，点击「运行」体验交互演示。
 
 > [!IMPORTANT]
-> Mac 1.17.1 **默认包含交互内容**。发布按钮会标明动画数量或「交互网页」。演示的 HTML、脚本和隐藏数据会一同发送，服务管理员可以读取。请先移除密钥、个人信息和不希望公开的内容。若只想分享文字和插图，可另存一份去掉演示的 Markdown。
+> Mac 1.21.0 **默认包含交互内容**。发布按钮会标明动画数量或「交互网页」。演示的 HTML、脚本和隐藏数据会一同发送，服务管理员可以读取。请先移除密钥、个人信息和不希望公开的内容。若只想分享文字和插图，可另存一份去掉演示的 Markdown。
 
 | 笔记内容 | 网页上的效果 |
 | --- | --- |
@@ -85,18 +85,18 @@ Mac 版可以把当前笔记发布为网页，读者用浏览器就能打开。*
 
 ## 给正文做标注
 
-在 Markdown 里选中文字后，点浮动工具栏里的图标。将指针停在图标上可查看名称和快捷键。也可以按 **⌘1** 高亮、**⌘2** 下划线、**⌘3** 波浪线、**⌘4** 写批注。写好后按 **⌘ ↵** 保存。
+在 Markdown 里选中文字后，点浮动工具栏里的图标。将指针停在图标上可查看名称和快捷键。在 Windows 上按 **Ctrl+1 / 2 / 3 / 4**，在 Mac 上按 **⌘1 / 2 / 3 / 4**，分别高亮、画下划线、画波浪线和写批注。写好后按 **Ctrl+Enter** 或 **⌘ ↵** 保存。
 
 选区和高亮按正文的实际行绘制，遇到行内代码和公式也保留行间空隙。一次可以跨段落、列表、表格单元格和代码行，整段选区只生成一条记录。点标记或页边气泡即可修改。
 
 - **查看与丢弃。** 在右上角打开「本页目录 → 批注」。摘录按阅读顺序排列，可以只看「有批注」，记录较多时可搜索原文和批注。原文改写或有多处相似文字时，无法确定位置的标注不会画在正文中。可在列表底部的「未匹配」中丢弃或重新定位。
-- **撤销与重做。** 阅读时按 **⌘Z** 撤销、**⇧⌘Z** 重做，也能点批注栏上方的箭头。历史按笔记区分，在本次打开笔记库期间有效。光标在输入框内时，快捷键只处理正在输入的文字。
+- **撤销与重做。** 阅读时在 Windows 按 **Ctrl+Z** 撤销、**Ctrl+Y** 重做，在 Mac 按 **⌘Z** 撤销、**⇧⌘Z** 重做，也能点批注栏上方的箭头。历史按笔记区分，在本次打开笔记库期间有效。光标在输入框内时，快捷键只处理正在输入的文字。
 - **本地存储。** 所有标注都只保存在本机。纸页按笔记库和相对路径查找记录，用选中的文字、前后文和位置恢复标注。新增、编辑、删除、重新定位和撤销都不会改写 Markdown，只读笔记也能标注。旧版留下的定位标签会原样保留，不再用于匹配。
 - **文件移动。** 复制或改名不会把标注自动带到新路径。若原路径已不存在，可以在目标笔记的「批注 → 本库待找回」里找到原来的摘录，点「在本篇选取」重新选择文字，或直接丢弃。
 - **长文目录。** 超过 12 个标题时，支持筛选与分级折叠。筛选也能找到已折叠的标题，清空搜索会恢复折叠状态。
 - **继续编辑。** 请先在 Typora 保存笔记。若保存标注时原文已变化，纸页会保留批注草稿，让你重选原文。图片及内嵌演示窗口中的内容不参与文字标注。
-- **整库搬家。** 在同一台 Mac 打开新目录，选「文件 → 学习数据 → 从旧笔记库迁移」，核对后再合并。批注和收藏按库隔离，复制一份笔记不会自动带走私密批注。
-- **备份。** 「文件 → 学习数据 → 备份学习数据」生成 `.zhiyedata`，包含当前库标注、私人摘录、收藏和续读，以及全部本机复习和进度。请单独复制笔记与附件。在新 Mac 打开对应笔记库后选「从备份恢复」。同 ID 保留本机修改。新设备需自行开启提醒。误操作可从该菜单撤销上次合并，已重新编辑的导入标注或更新的复习进度会受到保护。
+- **Mac 整库搬家。** 在同一台 Mac 打开新目录，选「文件 → 学习数据 → 从旧笔记库迁移」，核对后再合并。批注和收藏按库隔离，复制一份笔记不会自动带走私密批注。
+- **Mac 备份。** 「文件 → 学习数据 → 备份学习数据」生成 `.zhiyedata`，包含当前库标注、私人摘录、收藏和续读，以及全部本机复习和进度。请单独复制笔记与附件。在新 Mac 打开对应笔记库后选「从备份恢复」。同 ID 保留本机修改。新设备需自行开启提醒。误操作可从该菜单撤销上次合并，已重新编辑的导入标注或更新的复习进度会受到保护。
 
 ## 用问题复习
 
@@ -117,11 +117,18 @@ CT 窗宽与窗位
 | --- | --- |
 | [![添加复习](../docs/images/mac-review-add.png)](../docs/images/mac-review-add.png) | [![今日复习](../docs/images/mac-review-today.png)](../docs/images/mac-review-today.png) |
 
-- **添加问题。** 标题中按回车进入第一题，问题中按回车继续添加。支持粘贴编号列表。点「添加」或按 **⌘ ↵** 保存。
+- **添加问题。** 标题中按回车进入第一题，问题中按回车继续添加。支持粘贴编号列表。点「添加」或按 **Ctrl+Enter** 或 **⌘ ↵** 保存。
 - **选一篇笔记。** 点「选择笔记」，按左栏原有的目录层级展开文件夹，或输入文件名和目录名筛选 Markdown 或 HTML。搜索结果保留上级目录，方便区分同名文件。清空搜索会恢复刚才展开的文件夹，这里的操作不会改变左栏。标题为空时会用文件名建议标题。也可以右键文件名或选中的 Markdown 文字，点「添加到复习」。创建时可更换笔记或解除关联。
 - **先回忆，再核对。** 每组问题共用一次进度。先不翻笔记，逐题试着回答。点关联的文件名打开整篇笔记，或用「查笔记」临时搜索。点「返回复习」回到这组问题，查看原文不会计作完成。点标题上方的「…」可以编辑、暂停或移除。
 - **选择下一次。** 默认明天首次复习。选中「接下来」的记录可移到今天。「没想起」次日再问，「有点模糊」两天后再问，连续「能讲清」依次间隔 3、7、14、30、60、90 天。前两种反馈会重新开始这组间隔。「明天再看」仅推迟，不算完成。刚才的操作可撤销。
-- **到期提醒。** 侧栏图标显示待复习数量。系统通知默认关闭，可在复习页右上角点铃铛，选择时间后保存。每天最多一条，只含数量。纸页按本地日期从最早到期日开始滚动安排最多 60 天，重新打开、唤醒或更改复习项时刷新。长期不打开纸页，预排结束后需再次打开才能继续安排。系统权限及专注模式会影响通知展示。
+- **日程总览。** 之前没做完的重点也放在今天。点日期可以打开对应卡片，已完成的自评保留在实际学习的那一天。月历只显示确定的下一次复习，暂停时不会占用日程。
+- **复习节奏。** 在左栏选择一个知识点，脑图会标出已经讲清的轮次和下一轮。连续 6 轮讲清后，每 90 天回顾一次。预计日期会随自评变化，浏览脑图不会修改进度。点当前轮次打开卡片，点历史自评查看当天日程。
+- **复习提醒。** 通知默认关闭。点右上角铃铛可选择时间。当天有可复习的重点才提醒，通知只显示数量。Mac 和 Windows 安装版最多预排 60 天，重新打开纸页可更新。Windows 免安装版或系统无法预排时，需要保持纸页运行。
+- **数据位置。** 同一台电脑的笔记库共用复习清单。Windows 保存在 `%LOCALAPPDATA%\Zhiye\Review`，Mac 保存在 `~/Library/Application Support/local.zhiye.paperreader/Review`。复习数据不会自动跨设备同步。
+
+| 整月日程 | 复习节奏脑图 |
+| --- | --- |
+| [![纸页 Mac 版的复习日程](../docs/images/mac-review-schedule.png)](../docs/images/mac-review-schedule.png) | [![纸页 Windows 版的复习节奏](../docs/images/windows-review-map.png)](../docs/images/windows-review-map.png) |
 
 ### 一次添加多条复习
 
@@ -177,6 +184,10 @@ MR 图像质量
 文件树和搜索会跳过 `.assets`、`.asset`，其中的本地图片仍可在 Markdown 和 HTML 中显示。`assets` 和 `第一课.assets` 等目录也可以继续隐藏。Markdown 支持文件名里的空格、括号和井号。HTML 文件中的井号可写成 `%23`。
 
 如果出现「图片未加载」，将鼠标停在提示上查看纸页尝试读取的路径，检查文件名、格式和所选目录。补回或更新配图时，Markdown 只重载变化的图片。网络盘没及时通知时，可以手动刷新整个笔记库。
+
+### 公式和代码
+
+纸页支持 LaTeX 行内和独立公式。AI 把数学表达式写进单反引号时，纸页也会尝试识别 `|x−y|`、`‖M⁻¹ · e_axis‖` 和 `0.5×0.5×5 mm`。复制与查找仍使用原始文字。想保留代码样式，可以用双反引号或代码块。
 
 ### Typora 的图表和常用语法
 
@@ -264,11 +275,12 @@ Windows 版可直接点右上角的图钉固定标题栏。笔记和图片建议
 | 在资源管理器或访达中显示 | Ctrl+J | ⌘ J |
 | 阅读排版 | Ctrl+, | ⌘ , |
 | 关闭临时面板 | Esc | Esc |
-| 高亮 / 下划线 / 波浪线 / 批注 | — | ⌘1 / ⌘2 / ⌘3 / ⌘4 |
-| 撤销 / 重做标注 | — | ⌘Z / ⇧⌘Z |
-| 添加复习 | — | ⇧ ⌘ N |
-| 打开复习或返回阅读 | — | ⇧ ⌘ R |
-| 保存复习表单 | — | ⌘ ↵ |
+| 高亮 / 下划线 / 波浪线 / 批注 | Ctrl+1 / 2 / 3 / 4 | ⌘1 / ⌘2 / ⌘3 / ⌘4 |
+| 撤销 / 重做标注 | Ctrl+Z / Ctrl+Y | ⌘Z / ⇧⌘Z |
+| 添加复习 | Ctrl+Shift+N | ⇧ ⌘ N |
+| 打开复习或返回阅读 | Ctrl+Shift+R | ⇧ ⌘ R |
+| 保存复习表单 | Ctrl+Enter | ⌘ ↵ |
+| 撤销本次复习操作 | Ctrl+Z | ⌘ Z |
 
 ## 仓库结构
 
@@ -328,7 +340,7 @@ npm --prefix share run preview
 
 - `Windows/Library.cs` 和 `Windows/FolderMonitor.cs` 负责 Windows 文件访问、目录过滤和保存事件合并。`Windows/Resources.cs` 隔离 HTML 与主界面，`Windows/ReaderWindow.cs` 连接阅读器和 Windows 原生操作。
 - `src/platform.ts` 适配两端的原生消息接口、快捷键与文件管理器名称。
-- `src/review.ts` 计算本地复习日程。`src/ReviewDialogs.tsx`、`src/BatchReview.tsx`、`src/RecallQuestions.tsx`、`src/NotePicker.tsx`、`src/ReviewPane.tsx` 负责编辑和回忆。Mac 通过 `native/ReviewStore.swift` 原子保存，`native/ReviewBridge.swift` 和 `native/ReviewAlerts.swift` 负责本机提醒。
+- `src/review.ts` 计算本地复习日程，`src/ReviewPlan.tsx` 显示月历与节奏脑图。Windows 通过 `Windows/ReviewStore.cs` 保存清单，由 `Windows/ReviewAlerts.cs` 管理提醒。`src/ReviewDialogs.tsx`、`src/BatchReview.tsx`、`src/RecallQuestions.tsx`、`src/NotePicker.tsx`、`src/ReviewPane.tsx` 负责编辑和回忆。Mac 通过 `native/ReviewStore.swift` 原子保存，`native/ReviewBridge.swift` 和 `native/ReviewAlerts.swift` 负责本机提醒。
 - `src/reading.ts` 管理阅读记录，`src/search.ts` 调度正文搜索。`native/Reading.swift` 与 `Windows/Reading.cs` 提供本机存储与分批搜索。
 - `native/Library.swift` 枚举目录、解析路径、读取文件、合并 FSEvents 事件。目录过滤只用于枚举，图片等资源可以位于被过滤的文件夹中。
 - `native/main.swift` 提供主窗口、打开目录、阅读偏好和 Typora、访达入口。只有来自应用主页面的消息才会调用原生操作。

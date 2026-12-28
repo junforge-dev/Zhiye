@@ -15,6 +15,10 @@ struct ReviewData: Codable, Equatable {
         && noteTypes.contains((path as NSString).pathExtension.lowercased())
     }
   }
+  struct Result: Codable, Equatable {
+    let day: String
+    let rating: String
+  }
   struct Item: Codable, Equatable {
     let id: String
     let title: String
@@ -27,6 +31,8 @@ struct ReviewData: Codable, Equatable {
     let paused: Bool
     var link: Link? = nil
     var questions: [String]? = nil
+    var past: [Result]? = nil
+    var maintenance: Bool? = nil
   }
   struct Reminder: Codable, Equatable {
     let enabled: Bool
@@ -78,6 +84,17 @@ struct ReviewData: Codable, Equatable {
             && $0.unicodeScalars.count <= 500 && $0.rangeOfCharacter(from: .newlines) == nil
         }
     }
+    let ratings = ["again", "uncertain", "clear"]
+    // last/rating remain authoritative. The additional records never affect
+    // notification timing and legacy topics need no migration.
+    func validHistory(_ item: Item) -> Bool {
+      guard let past = item.past else { return true }
+      guard let last = item.last, past.count < 90 else { return false }
+      var seen: Set<String> = [last]
+      return past.allSatisfy {
+        validDay($0.day) && seen.insert($0.day).inserted && ratings.contains($0.rating)
+      }
+    }
     for item in result.items {
       guard UUID(uuidString: item.id) != nil, ids.insert(item.id).inserted,
         !item.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -85,8 +102,9 @@ struct ReviewData: Codable, Equatable {
         item.link?.valid ?? true, item.questions.map(validQuestions) ?? true,
         item.created >= 0, (0...5).contains(item.step), validDay(item.due),
         item.last.map(validDay) ?? true, item.deferred.map(validDay) ?? true,
+        item.maintenance != true || (item.step == 5 && item.rating == "clear"),
         (item.last == nil) == (item.rating == nil),
-        item.rating.map({ ["again", "uncertain", "clear"].contains($0) }) ?? true
+        item.rating.map({ ratings.contains($0) }) ?? true, validHistory(item)
       else { throw failure }
     }
     return result

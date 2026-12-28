@@ -96,14 +96,14 @@
         let result = try await web.evaluateJavaScript("Boolean(" + code + ")")
         try check(result as? Bool == true, what)
       }
-      // Background WebKit may paint later than the synthetic pointer event.
-      // Observe completion with a deadline, without sending a second click.
-      func checkRefresh(_ code: String, _ what: String) async throws {
+      // A background WebView can coalesce timers. Wait for the observable
+      // result instead of reissuing the action or assuming a fixed latency.
+      func waitForUI(_ code: String, _ what: String, attempts: Int = 22) async throws {
         let start = Date()
-        for _ in 0..<22 {
+        for _ in 0..<attempts {
           if try await web.evaluateJavaScript("Boolean(" + code + ")") as? Bool == true {
             let delay = Int(Date().timeIntervalSince(start) * 1000)
-            output("Refresh settled \(delay) ms after initial pointer wait")
+            output("UI settled in \(delay) ms")
             return try check(true, what)
           }
           try await pause(50)
@@ -114,9 +114,11 @@
             status:document.querySelector('.toast')?.innerText,
             modal:!!document.querySelector('dialog:modal'),
             busy:document.querySelector('.refresh-library')?.disabled,
+            results:document.querySelectorAll('.result').length,
+            snippet:document.querySelector('.snippet mark')?.textContent,
             errors:window.problems})
           """)
-        try await capture("wk-refresh-failed")
+        try await capture("wk-wait-failed")
         try check(false, what)
       }
       func center(_ selector: String) async throws -> CGPoint {
@@ -153,13 +155,20 @@
       }
       func pointerDrag(_ delta: CGFloat, grip: String = ".sidebar-grip") async throws {
         let start = try await center(grip)
+        mouse(.mouseMoved, start)
+        try await pause(60)
         mouse(.leftMouseDown, start)
-        try await pause(80)
+        try await waitForUI(
+          "document.querySelector('\(grip)')?.dataset.dragging==='true'",
+          "pointer captured on \(grip)")
         for i in 1...8 {
           mouse(.leftMouseDragged, CGPoint(x: start.x + delta * Double(i) / 8, y: start.y))
           try await pause(35)
         }
         mouse(.leftMouseUp, CGPoint(x: start.x + delta, y: start.y))
+        try await waitForUI(
+          "!document.querySelector('\(grip)')?.dataset.dragging && !document.body.classList.contains('resizing')",
+          "pointer released on \(grip)")
         try await pause(220)
       }
       func nativeWindow(_ name: String) async throws {
@@ -436,11 +445,29 @@
       try await checkJS("navigationNode.offsetWidth===dockWidth", "restore automatic dock width")
       try await capture("wk-docked")
       try await nativeWindow("docked")
+      try await js("""
+        window.detourArticle = document.querySelector('article')
+        window.detourPane = document.querySelector('.scroller')
+        window.startingY = detourPane.scrollTop
+        void 0
+        """)
       try await click(".outline-list .outline-jump[title=给自己留一点空白]")
       try await checkJS(
         "document.querySelector('.inline-outline .here').textContent==='给自己留一点空白'", "track outline")
       try await capture("wk-section")
       try await nativeWindow("section")
+      try await waitForUI(
+        "document.querySelector('.history-back').title.includes('回到原处') && Number(document.querySelector('.reading-progress').getAttribute('aria-valuenow'))>0",
+        "a chapter jump reveals a return action and updates reading progress")
+      try await js("window.sectionY=detourPane.scrollTop")
+      try await click(".history-back")
+      try await waitForUI(
+        "Math.abs(detourPane.scrollTop-startingY)<2 && detourArticle===document.querySelector('article')",
+        "return to the source paragraph without replacing the note")
+      try await click(".history-forward")
+      try await waitForUI(
+        "Math.abs(detourPane.scrollTop-sectionY)<2 && detourArticle===document.querySelector('article')",
+        "forward to the original outline destination")
       try await checkJS(
         "Math.abs(navigationNode.getBoundingClientRect().top-outlineY)<1",
         "outline stays in place while reading")
@@ -541,6 +568,24 @@
         "document.querySelector('article h1').textContent==='阅读的节奏'", "jump to unhidden history")
       try await clickFile("Markdown 语法.md")
       try await capture("wk-syntax")
+      try await js("""
+        window.noteRef=document.querySelector('sup.footnote-ref a')
+        window.notePane=document.querySelector('.scroller')
+        window.noteY=notePane.scrollTop
+        noteRef.focus({preventScroll:true})
+        noteRef.dispatchEvent(new FocusEvent('focusin',{bubbles:true}))
+        void 0
+        """)
+      try await waitForUI(
+        "document.querySelector('.footnote-peek')?.innerText.includes('示例脚注') && notePane.scrollTop===noteY",
+        "footnote preview does not shift the article", attempts: 60)
+      try await capture("wk-footnote")
+      try await click("sup.footnote-ref a")
+      try await waitForUI(
+        "notePane.scrollTop>noteY+100 && !document.querySelector('.footnote-peek')",
+        "follow the footnote and dismiss its preview")
+      try await click(".history-back")
+      try await waitForUI("Math.abs(notePane.scrollTop-noteY)<2", "return from a footnote")
       try await js("document.querySelector('.scroller').scrollTop=1600")
       try await pause(650)
       try await capture("wk-math")
@@ -600,7 +645,7 @@
         document.querySelector('.refresh-library').addEventListener('click',()=>window.observedRefresh++,{once:true})
         """)
       try await pointerClick(".refresh-library")
-      try await checkRefresh(
+      try await waitForUI(
         "window.observedRefresh===1 && activeFrame!==document.querySelector('iframe') && document.querySelector('iframe')?.src!==activeFrame.src && document.querySelector('.toast')?.textContent.includes('笔记库已刷新')",
         "manual refresh reloads HTML")
       try await pause(1300)
@@ -700,17 +745,65 @@
         document.querySelector('.refresh-library').addEventListener('click',()=>window.observedRefresh++,{once:true})
         """)
       try await pointerClick(".refresh-library")
-      try await checkRefresh(
+      try await waitForUI(
         "window.observedRefresh===1 && document.querySelector('.tree').innerText.includes('新增一篇.md') && document.querySelector('h1')?.innerText==='外部保存测试' && document.querySelector('.toast')?.textContent.includes('笔记库已刷新')",
         "one click rescans the folder and refreshes the open document")
       try await capture("wk-refresh")
+      try await checkJS(
+        "document.querySelector('.revision-label')?.textContent.includes('1 处更新')",
+        "manual refresh advertises one contiguous text change")
+      try await click(".revision button:last-child")
+      try await checkJS("!document.querySelector('.revision')", "dismiss reviewed changes")
+      let revised = reading.replacingOccurrences(of: "插入一段新文字。", with: "这段说明刚刚有了新的例子。")
+        + "\n\n## 补充说明\n\n这里是新增的段落。\n"
+      try revised.write(to: testArticle, atomically: true, encoding: .utf8)
+      try await pointerClick(".refresh-library")
+      try await waitForUI(
+        "document.querySelector('.revision-label')?.textContent.includes('2 处更新')",
+        "new baseline and two non-adjacent updates")
+      try await js("""
+        window.beforeChangeHeight=document.querySelector('article').offsetHeight
+        window.changePane=document.querySelector('.scroller')
+        changePane.scrollTop=(changePane.scrollHeight-changePane.clientHeight)/2
+        window.beforeReview=changePane.scrollTop
+        void 0
+        """)
+      try await pause(120)
+      try await click(".revision-label")
+      try await checkJS(
+        "document.querySelector('[data-change-edge]')?.textContent.includes('新的例子')",
+        "find first changed paragraph")
+      try await click(".revision [aria-label=下一处更新]")
+      try await checkJS(
+        "document.querySelector('[data-change-edge]')?.textContent.includes('补充说明') && document.querySelector('.scroller').scrollTop>0",
+        "jump to second change")
+      try await capture("wk-revisions")
+      try await js("window.afterReview=changePane.scrollTop")
+      send("back")
+      try await waitForUI(
+        "Math.abs(beforeReview-changePane.scrollTop)<2 && Math.abs(beforeReview-afterReview)>10",
+        "one native back command returns from a series of revisions")
+      send("forward")
+      try await waitForUI(
+        "Math.abs(afterReview-changePane.scrollTop)<2",
+        "forward restores the last visited revision")
+      try await click(".revision button:last-child")
+      try await checkJS(
+        "!document.querySelector('[data-change-edge],.revision') && document.querySelector('article').offsetHeight===beforeChangeHeight",
+        "clear change bars without shifting the page")
+      let savedRevision = try String(contentsOf: testArticle, encoding: .utf8)
+      try check(savedRevision == revised, "change navigation never writes to Markdown")
+      try await pointerClick(".refresh-library")
+      try await waitForUI(
+        "!document.querySelector('.refresh-library').disabled && !document.querySelector('.revision')",
+        "re-reading the same text produces no update badge")
       try fm.removeItem(at: second)
       try original.write(to: testArticle, atomically: false, encoding: .utf8)
       let fileMenu = NSApp.mainMenu?.item(withTitle: "文件")?.submenu
       if let reload = fileMenu?.indexOfItem(withTitle: "刷新笔记库"), reload >= 0 {
         fileMenu?.performActionForItem(at: reload)
       }
-      try await checkRefresh(
+      try await waitForUI(
         "!document.querySelector('.tree').innerText.includes('新增一篇.md') && document.querySelector('h1')?.innerText==='阅读的节奏' && !document.querySelector('.refresh-library').disabled && document.querySelector('.toast')?.textContent.includes('笔记库已刷新')",
         "native refresh command matches refresh button")
       try await pause(1350)
@@ -775,7 +868,9 @@
         <img alt="相对路径" src="..\\.assets\\插图\\插图 #2 (3).svg">
         """
       try absText.write(to: paths, atomically: true, encoding: .utf8)
-      try await pause(1100)
+      try await waitForUI(
+        "Array.from(document.querySelectorAll('.tree-row')).some(x=>x.textContent==='图片路径.md')",
+        "new image note appears in the live file tree", attempts: 100)
       try await clickFile("图片路径.md")
       try await js("document.querySelectorAll('article img').forEach(img=>img.loading='eager')")
       try await pause(500)
@@ -939,15 +1034,16 @@
       try await click(".show-files")
       send("searchText")
       try await pause()
-      try await js("""
-        (()=>{const input=document.querySelector('#query')
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'旧车票')
-        input.dispatchEvent(new Event('input',{bubbles:true}))})()
-        """)
-      try await pause(850)
-      try await checkJS(
-        "document.querySelector('.snippet mark')?.textContent==='旧车票' && document.querySelectorAll('.result').length===1",
-        "Markdown body query finds a snippet without a filename match")
+      for phrase in ["书角卷了起来", "搁下筷子", "旧车票"] {
+        try await js("""
+          (()=>{const input=document.querySelector('#query')
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'\(phrase)')
+            input.dispatchEvent(new Event('input',{bubbles:true}))})()
+          """)
+        try await waitForUI(
+          "document.querySelector('.snippet mark')?.textContent==='\(phrase)' && document.querySelectorAll('.result').length===1",
+          "Markdown body query finds a snippet without a filename match", attempts: 64)
+      }
       try await click(".tree-row.result")
       try await pause()
       try await checkJS(

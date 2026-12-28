@@ -12,11 +12,13 @@ import {
   X,
 } from 'lucide-react'
 import { native } from './model'
+import { formulaSelection } from './annotationDom'
 import { BatchReview, useReviewBatch } from './BatchReview'
 import { NoteChoice, NotePicker, noteTitle, type Notebook } from './NotePicker'
 import { pastedQuestions, type NoteLink } from './review'
 import { RecallQuestions, type QuestionEditor } from './RecallQuestions'
-import { type Reviews } from './useReviews'
+import { reviewPermissionHint, type Reviews } from './useReviews'
+import { shortcut, shiftShortcut } from './platform'
 
 export function selectedPrompt() {
   const selection = window.getSelection()
@@ -24,8 +26,9 @@ export function selectedPrompt() {
   const range = selection.getRangeAt(0)
   const el = range.commonAncestorContainer
   const parent = el instanceof Element ? el : el.parentElement
-  if (!parent?.closest('article.article') || parent.closest('.demo-slot')) return ''
-  return selection.toString().trim()
+  const article = parent?.closest<HTMLElement>('article.article')
+  if (!article || parent?.closest('.demo-slot')) return ''
+  return (formulaSelection(article, range) ?? selection.toString()).trim()
 }
 
 type Selection = { x: number; y: number; text: string }
@@ -126,7 +129,7 @@ export function ReviewSelection({
           }}
         >
           <Copy />
-          复制<kbd>⌘ C</kbd>
+          复制<kbd>{shortcut('C')}</kbd>
         </button>
         <button
           role="menuitem"
@@ -137,7 +140,7 @@ export function ReviewSelection({
           }}
         >
           <ListPlus />
-          添加到复习<kbd>⇧ ⌘ N</kbd>
+          添加到复习<kbd>{shiftShortcut('N')}</kbd>
         </button>
       </section>
     </div>
@@ -214,7 +217,11 @@ export function ReviewDialog({
   }, [single])
   useLayoutEffect(() => {
     const d = modal.current!
+    // Give the neutral heading initial focus so Return cannot dismiss a reminder.
+    const heading = d.querySelector<HTMLElement>('.reminder-title')
+    heading?.setAttribute('autofocus', '')
     d.showModal()
+    if (heading && document.activeElement !== heading) heading.focus({ preventScroll: true })
     document.dispatchEvent(new Event('paper-layout'))
     return () => {
       d.close()
@@ -378,7 +385,13 @@ export function ReviewDialog({
       <div hidden={picking} className="review-editor">
         <div className="panel-head" id={picking ? undefined : 'review-title'}>
           {dialog.kind === 'add' ? <ListPlus /> : dialog.kind === 'reminder' ? <Bell /> : null}
-          {title}
+          {composer ? (
+            title
+          ) : (
+            <span className="reminder-title" tabIndex={-1}>
+              {title}
+            </span>
+          )}
           <span className="stretch" />
           {single && below > 0 && (
             <button
@@ -482,7 +495,7 @@ export function ReviewDialog({
         ) : (
           <>
             <label className="review-setting">
-              有到期记录时，每天提醒一次
+              有可复习的重点时，每天提醒一次
               <input
                 type="checkbox"
                 role="switch"
@@ -501,11 +514,16 @@ export function ReviewDialog({
                 onChange={(e) => setReminder({ ...remind, time: e.target.value })}
               />
             </label>
-            <p className="hint">侧栏始终显示到期数。系统通知只显示数量。</p>
+            <p className="hint">
+              {permission === 'running'
+                ? '当前仅在纸页运行时提醒。通知只显示数量。'
+                : '侧栏显示今天可复习的数量。通知中不会出现笔记内容。'}
+            </p>
             {!error &&
               remind.enabled &&
-              (permission === 'denied' || (r.alertIssue && permission !== 'allowed')) && (
-                <p className="invalid">请在「系统设置 → 通知 → 纸页」中允许通知。</p>
+              (permission === 'denied' ||
+                (r.alertIssue && permission !== 'allowed' && permission !== 'running')) && (
+                <p className="invalid">{reviewPermissionHint}</p>
               )}
           </>
         )}
@@ -580,7 +598,7 @@ export function ReviewDialog({
               !!r.issue ||
               (batch && ((!multiple.plan.count && !appending) || !!multiple.plan.invalid))
             }
-            title={composer && !removing ? '⌘ ↵' : undefined}
+            title={composer && !removing ? shortcut('↵') : undefined}
             onClick={() => submit()}
           >
             {appending ? (

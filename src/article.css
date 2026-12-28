@@ -311,18 +311,22 @@ main[data-outline-space='true'] .reading-sheet {
   color: var(--text);
 }
 .article :not(pre) > code {
-  font: 450 0.86em/1.5 var(--mono);
+  font: 450 0.86em/1.45 var(--mono);
   color: inherit;
+  font-variant-ligatures: none;
   letter-spacing: 0;
-  border-radius: 0.18em;
-  padding: 0.09em 0.33em;
-  background: color-mix(in srgb, var(--text) 8%, transparent);
+  text-autospace: no-autospace;
+  border-radius: 0.32em;
+  padding: 0.105em 0.31em;
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 6%, transparent);
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
 }
 /* Let an explicit Markdown highlight cover the entire phrase. */
 .article mark code {
   background: transparent;
+  box-shadow: none;
 }
 .article .codeframe,
 .article pre {
@@ -339,7 +343,8 @@ main[data-outline-space='true'] .reading-sheet {
   overflow: auto;
   tab-size: 4;
   padding: 1.15em 1.36em;
-  font: 400 0.85em/1.69 var(--mono);
+  font: 400 0.86em/1.7 var(--mono);
+  font-variant-ligatures: none;
   color: var(--text);
   text-autospace: no-autospace;
   white-space: pre;
@@ -352,7 +357,19 @@ main[data-outline-space='true'] .reading-sheet {
 }
 .article .codeframe pre {
   margin: 0;
-  padding-top: 0.65em;
+  padding-top: 0.92em;
+}
+.article .codeframe:not(.diagram) > .codebar {
+  border-bottom: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
+  background: color-mix(in srgb, var(--bg) 36%, transparent);
+  padding: 0.45em 1em 0.45em 1.52em;
+}
+.article .codeframe:not(.diagram) > .codebar > span {
+  letter-spacing: 0.035em;
+  font-weight: 550;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .article .codebar {
   display: flex;
@@ -538,18 +555,58 @@ main[data-outline-space='true'] .reading-sheet {
   text-autospace: no-autospace;
 }
 .article .katex {
-  font-size: 1.08em;
+  font-size: 1.1em;
+  font-variant-numeric: normal;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.article .inline-formula {
+  -webkit-user-select: all;
+  user-select: all;
+  letter-spacing: normal;
+  text-autospace: no-autospace;
+}
+/* Keep KaTeX's native break points (for example, after an equals sign).
+   Each unbreakable part may scroll on its own without widening the article.
+   Leave space for trailing punctuation and for glyphs outside the line box. */
+.article .katex:not(.katex-display > .katex) > .katex-html > :is(.katex-base, .base) {
+  max-width: calc(100% - 0.9em);
+  overflow: auto hidden;
+  vertical-align: middle;
+  overscroll-behavior-inline: contain;
+  padding: 0.22em 0.15em;
+  margin: -0.22em -0.15em;
+  scrollbar-width: thin;
 }
 .article .katex-display {
   overflow: auto;
-  padding: 0.25em 0.15em;
+  padding: 0.38em 0.18em;
 }
 .article .katex-display > .katex {
+  font-size: 1.16em;
   width: max-content;
   min-width: 100%;
 }
 .article .katex-block {
   margin-block: 1em;
+}
+/* The cue follows the actual scroll range and disappears at either end.
+   A fitting block has no active horizontal timeline, so nothing is masked. */
+@supports (animation-timeline: scroll(self inline)) {
+  @media screen and (max-width: 900px) {
+    .article :is(table, pre, .katex-display) {
+      --edge-start: linear-gradient(to right, #000, #000 calc(100% - 1.4em), #0002);
+      --edge-both: linear-gradient(to right, #0002, #000 1.4em, #000 calc(100% - 1.4em), #0002);
+      --edge-end: linear-gradient(to right, #0002, #000 1.4em, #000);
+      animation: article-scroll-edges auto steps(1, end) both;
+      animation-timeline: scroll(self inline);
+    }
+  }
+  @keyframes article-scroll-edges {
+    0% { mask-image: var(--edge-start); }
+    1%, 99% { mask-image: var(--edge-both); }
+    100% { mask-image: var(--edge-end); }
+  }
 }
 .article .footnotes {
   font-size: 0.88em;

@@ -179,12 +179,26 @@
       let other = root.appendingPathComponent("整理后/重建流程.md")
       try fm.createDirectory(
         at: other.deletingLastPathComponent(), withIntermediateDirectories: true)
-      try save(other, "同名新路径")
+      try fm.copyItem(at: renamed, to: other)
       try fm.removeItem(at: renamed)
       try await clickRefresh()
       try await expect(
-        "window.atSuccess?.title==='同名新路径' && selected()==='整理后/重建流程.md'",
-        "copy then delete follows only the new, unique filename", 60)
+        "window.atSuccess?.title==='重试成功' && selected()==='整理后/重建流程.md'",
+        "copy then delete follows an identical, unambiguous note", 60)
+
+      // An unrelated note with the same common name must not inherit the open document.
+      try save(renamed, "同名但不同内容")
+      try fm.removeItem(at: other)
+      try await clickRefresh()
+      try await expect(
+        "!q('article') && !selected() && q('.blank')?.innerText.includes('原笔记已移动或删除')",
+        "do not transfer reading position to an unrelated namesake", 60)
+      try await clickRefresh()
+      try await expect(
+        "window.atSuccess && !q('article') && !selected()", "wait for an explicit selection", 60)
+      try await js("paperEvent('navigate','重要概念/医学影像/新分类/重建流程.md')")
+      try await expect("pageState().title==='同名但不同内容'", "choose another note explicitly", 50)
+      let active = renamed
 
       // Reading the note can succeed while part of the directory is inaccessible.
       let restricted = root.appendingPathComponent("未能读取")
@@ -193,7 +207,7 @@
       try fm.setAttributes([.posixPermissions: 0], ofItemAtPath: restricted.path)
       defer { try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: restricted.path) }
       if !fm.isReadableFile(atPath: restricted.path) {
-        try save(other, "目录部分不可读")
+        try save(active, "目录部分不可读")
         try await clickRefresh()
         try await expect(
           "!window.atSuccess && pageState().title==='目录部分不可读' && !q('.refresh-library').disabled && q('.toast')?.textContent.includes('未能读取')",
@@ -204,9 +218,41 @@
           "window.atSuccess && shown('未能读取')", "folder available after permission is restored", 55)
       }
       try await js("window.monitorEnabled=true")
-      try save(other, "监听更新")
+      try save(active, "监听更新")
       try await expect(
         "pageState().title==='监听更新'", "automatic updates resume after manual refresh", 55)
+      // Consecutive image paragraphs have identical text. Keep the same picture
+      // in view even if a front insertion changes the length before decoding.
+      try await js("window.monitorEnabled=false")
+      var pictures: [String] = []
+      for i in 0..<38 {
+        let url = active.deletingLastPathComponent().appendingPathComponent("图\(i).svg")
+        let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='680' height='\(200 + i%3*45)'><rect width='680' height='300' fill='#ecf0fc'/><text x='35' y='65' font-size='32'>图 \(i)</text></svg>"
+        try svg.write(to: url, atomically: true, encoding: .utf8)
+        pictures.append("![图\(i)](图\(i).svg)\n\n")
+      }
+      try pictures.dropFirst(2).joined().write(to: active, atomically: true, encoding: .utf8)
+      try await clickRefresh()
+      try await expect(
+        "window.atSuccess && document.querySelectorAll('article img').length===36",
+        "open 36 image-only paragraphs", 60)
+      try await js("window.picture=()=>q('article img[alt=图16]');window.seek=()=>{q('.scroller').scrollTop+=picture().getBoundingClientRect().top-54}")
+      try await expect(
+        "(seek(),picture().naturalWidth>0 && Math.abs(picture().getBoundingClientRect().top-54)<2)",
+        "seek to the fifteenth picture", 60)
+      try await clickRefresh()
+      try await expect("window.atSuccess && picture().naturalWidth>0", "unchanged image list reloaded", 65)
+      try await js("seek();window.oldY=picture().getBoundingClientRect().top")
+      try pictures.joined().write(to: active, atomically: true, encoding: .utf8)
+      try await clickRefresh()
+      try await expect(
+        "window.atSuccess && document.querySelectorAll('article img').length===38 && picture().naturalWidth>0",
+        "decode the same photo after two leading inserts", 80)
+      try await Task.sleep(nanoseconds: 350_000_000)
+      try await expect(
+        "Math.abs(picture().getBoundingClientRect().top-oldY)<3",
+        "photo stays in place after images load", 35)
+      output("Photo anchor drift in px " + (try await web.evaluateJavaScript("String(picture().getBoundingClientRect().top-oldY)") as? String ?? ""))
       try await expect("!problems.length", "refresh completed without JavaScript errors", 0)
     }
   }

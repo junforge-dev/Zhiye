@@ -34,11 +34,14 @@ Source: "..\dist\windows\Zhiye\*"; DestDir: "{app}"; Flags: ignoreversion recurs
 Name: desktopicon; Description: "创建桌面快捷方式"; GroupDescription: "快捷方式"
 
 [Icons]
-Name: "{autoprograms}\纸页"; Filename: "{app}\Zhiye.exe"
-Name: "{autodesktop}\纸页"; Filename: "{app}\Zhiye.exe"; Tasks: desktopicon
+Name: "{autoprograms}\纸页"; Filename: "{app}\Zhiye.exe"; AppUserModelID: "Junforge.Zhiye"
+Name: "{autodesktop}\纸页"; Filename: "{app}\Zhiye.exe"; Tasks: desktopicon; AppUserModelID: "Junforge.Zhiye"
 
 [Run]
 Filename: "{app}\Zhiye.exe"; Description: "打开纸页"; Flags: nowait postinstall skipifsilent
+
+[UninstallRun]
+Filename: "{app}\Zhiye.exe"; Parameters: "--clear-review-schedule"; Flags: runhidden waituntilterminated; RunOnceId: "CancelReviewNotifications"
 
 [Messages]
 SetupAppTitle=安装纸页

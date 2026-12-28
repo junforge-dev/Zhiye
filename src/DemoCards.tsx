@@ -4,6 +4,7 @@ import { Activity, Expand, Minimize2, Play, RotateCcw, ShieldCheck, Square } fro
 import type { DemoSlot } from './demoSlots'
 import { demoDocument, demoTheme, type DemoTheme } from './demoDocument'
 import { native, normalized } from './model'
+import { windows } from './platform'
 import './demo.css'
 
 type Reader = {
@@ -88,7 +89,10 @@ function DemoFrame({
     native<string>('inlineDemo', { id, path, document: html })
       .then((url) => {
         if (!active) return
-        if (!/^paperdemo:\/\/[0-9a-f-]+\/index\.html$/.test(url)) {
+        const valid = windows
+          ? /^https:\/\/[0-9a-f]{32}\.demo\.zhiye\.invalid\/index\.html$/
+          : /^paperdemo:\/\/[0-9a-f-]+\/index\.html$/
+        if (!valid.test(url)) {
           fail('无法载入演示，请重新运行。', true)
           return
         }

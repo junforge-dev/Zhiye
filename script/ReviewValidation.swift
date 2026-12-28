@@ -237,6 +237,9 @@
       try await click(".review-alerts")
       try await expect(
         "q('.review-setting input[role=switch]')?.checked===false", "notifications off by default")
+      try await expect(
+        "document.activeElement===q('.reminder-title') && !q('.review-dialog button:focus')",
+        "opening reminder focuses the heading, not the close action")
       try check(center.prompts == 0, "opening settings is not consent")
       try await click("[role=switch]")
       try await click(".review-dialog .default")
@@ -488,17 +491,22 @@
       func day(_ offset: Int) -> String {
         ReviewAlert.dayString(calendar.date(byAdding: .day, value: offset, to: Date())!, calendar)
       }
-      let offsets = [0, 0, 0, 1, 1, 3, 4, 7, 14, 30]
+      let offsets = [-2, -1, 0, 1, 1, 3, 4, 7, 14, 30]
       var topics: [ReviewData.Item] = []
       for (n, title) in sampleTitles.enumerated() {
         var topic = ReviewData.Item(
           id: UUID().uuidString, title: title, created: 1000 + Int64(n),
           due: day(offsets[n]), step: n == 1 ? 1 : 0,
-          last: n == 0 ? day(-1) : nil, rating: n == 0 ? "again" : nil, deferred: nil, paused: n > 7
+          last: n == 0 ? day(-3) : n == 1 ? day(-4) : nil,
+          rating: n == 0 ? "again" : n == 1 ? "clear" : nil, deferred: nil, paused: n > 7
         )
         if n == 0 {
           topic.link = saved.link
           topic.questions = saved.questions
+          topic.past = [
+            .init(day: day(-4), rating: "clear"), .init(day: day(-7), rating: "clear"),
+            .init(day: day(-9), rating: "uncertain"), .init(day: day(-10), rating: "again"),
+          ]
         }
         topics.append(topic)
       }
@@ -520,7 +528,72 @@
       try await expect(
         "all('.recall-list li').length===3 && q('.linked-note:not(.missing)')",
         "relaunch preserves questions and weak link")
+      try await expect(
+        "!/逾期|已过期|已过 [0-9]/.test(document.body.innerText) && q('.topic-row').title.includes('今天')",
+        "past and new prompts are both available today without a missed-day badge")
       try await captureStill("review-today")
+      let beforeBrowsing = try Data(contentsOf: store.file)
+      let overviewTab = ".review-tabs [data-view=schedule]"
+      let cardsTab = ".review-tabs [data-view=cards]"
+      let rhythmTab = ".review-tabs [data-view=rhythm]"
+      try await mouse(overviewTab)
+      try await expect(
+        "all('.month-day').length===42 && all('.plan-topic').length===3 && q('.month-day[aria-current=date] b').innerText==='3'",
+        "calendar opens on the same three due topics as the queue")
+      try await expect(
+        "!/逾期|已过期/.test(q('.plan-agenda').innerText)",
+        "today lists all available topics without a missed-day label")
+      try await captureStill("review-schedule")
+      try await mouse(".plan-month button[aria-label=下个月]")
+      try await expect(
+        "q('.month-day[aria-pressed=true]').dataset.date.slice(0,7)!=='\(day(0).prefix(7))'",
+        "next month crosses a year boundary when needed")
+      try await click(".plan-today")
+      try await click(".next-planned")
+      try await expect(
+        "all('.plan-topic').length===2 && q('.month-day[aria-pressed=true]').dataset.date==='\(day(1))'",
+        "next occupied day groups both upcoming topics, excluding paused ones")
+      try await click(".plan-topic")
+      try await expect(
+        "q('.review-question h2').innerText==='频域中的相位' && !q('.review-grade')",
+        "future day opens a preview without grading")
+      try await click(overviewTab)
+      try await expect(
+        "q('.month-day[aria-pressed=true]').dataset.date==='\(day(1))'",
+        "returning to the schedule keeps the selected date")
+      try await click(".plan-today")
+      try await click(".plan-topic")
+      try await mouse(rhythmTab)
+      try await expect(
+        "all('.recall-round').length===6 && all('.recall-branch').length===3 && q('.recall-round[aria-current=step] button').innerText==='今天' && all('.rhythm-result time').map(t=>t.dateTime).join()==='\(day(1)),\(day(2)),\(day(3))' && all('.rhythm-log li').length===4",
+        "rhythm derives actual dates and a bounded self-assessment log")
+      try await captureStill("review-rhythm")
+      try await click(".rhythm-log .rhythm-section-head button")
+      try await expect("all('.rhythm-log li').length===5", "expand the previous self-assessments")
+      try await click(".rhythm-log li button")
+      try await expect(
+        "q('.month-day[aria-pressed=true]').dataset.date==='\(day(-3))' && q('.plan-topic .is-done').innerText.includes('没想起')",
+        "follow a previous result back to its real date")
+      try await click(".plan-today")
+      try await click(rhythmTab)
+      try await click(".rhythm-steps button:last-child")
+      try await expect(
+        "q('.rhythm-open').innerText.includes('混叠') && q('.rhythm-result:last-child time').dateTime==='\(day(7))'",
+        "browse another topic and see its own interval")
+      try await expect(
+        "all('.recall-round[data-done]').length===1 && q('.recall-round[aria-current=step]').textContent.includes('第 2 轮')",
+        "one complete round and the real next round are distinct")
+      try await captureStill("review-map")
+      try await click(".recall-round[aria-current] button")
+      try await expect(
+        "q('.review-question h2').innerText.includes('混叠')",
+        "current node opens the matching review card without grading it")
+      try await click(rhythmTab)
+      try await click(".rhythm-steps button:first-child")
+      try await click(cardsTab)
+      try check(
+        try Data(contentsOf: store.file) == beforeBrowsing,
+        "calendar and rhythm browsing never change the on-disk review list")
       try await click(".topic-row:nth-child(3)")
       try await expect("q('.review-question h2')?.textContent.includes('混叠')", "manual selection")
       try await click(".review-browse")
@@ -596,11 +669,41 @@
         "q('.review-progress').innerText.includes('1 / 3')", "progress counts a real grade")
       try await wait(300)
       try await captureStill("review-dark")
+      try await click(overviewTab)
+      try await expect(
+        "all('.plan-topic').length===3 && all('.plan-topic .is-done').length===1 && q('.month-day[aria-current=date] .month-done').innerText==='1'",
+        "grading moves a pending topic to completed today")
+      try await captureStill("review-schedule-dark")
+      try await click(".plan-topic:has(.is-done)")
+      try await click(rhythmTab)
+      try await expect(
+        "q('.recall-round[aria-current=step]').innerText.includes('第 2 轮') && q('.rhythm-result:last-child time').dateTime==='\(day(10))'",
+        "after a clear grade the preview starts from the next scheduled date")
+      try await captureStill("review-rhythm-dark")
+      try await click(overviewTab)
+      let undoAction = NSApp.mainMenu?.items.compactMap { $0.submenu?.item(withTitle: "撤销复习操作") }.first
+      try check(undoAction != nil && undoAction.map { validateMenuItem($0) } == true, "native review undo available")
+      if let undoAction, let action = undoAction.action {
+        try check(NSApp.sendAction(action, to: undoAction.target, from: undoAction), "native review undo routed")
+      }
+      try await expect(
+        "all('.plan-topic .is-done').length===0 && all('.plan-topic').length===3 && q('.review-count').innerText==='3'",
+        "undo restores both the calendar and the due queue")
+      try check(try store.load().items == topics, "undo also restores the exact assessment history")
+      try await click(cardsTab)
+      try await click(".review-grade.clear")
+      try await expect("q('.review-undo') && q('.review-count').innerText==='2'", "second grade")
       try await fit(450, 390)
       try await expect(
         "q('aside').classList.contains('hide') && q('.review-undo').getBoundingClientRect().bottom<=innerHeight && q('.review-pane').scrollWidth===q('.review-pane').clientWidth",
         "smallest window fits controls, undo and question")
       try await captureStill("review-small")
+      for tab in [overviewTab, rhythmTab, cardsTab] {
+        try await click(tab)
+        try await expect(
+          "['.review-header','.review-pane','.review-content'].every(s=>q(s).scrollWidth<=q(s).clientWidth+1)",
+          "review views fit compact windows")
+      }
       try await click(".review-undo")
       try await fit(1370, 926)
       try await click(".review-return")
@@ -649,6 +752,39 @@
         "other vault retains all questions, no link resolution")
       try await click(".review-grade.uncertain")
       try await expect("q('.review-count').innerText==='2'", "review without notes")
+      let priorList = try store.load()
+      let many = (0..<1200).map { index in
+        ReviewData.Item(
+          id: UUID().uuidString,
+          title: String(repeating: "复习题目很长时仍应能切换视图", count: 8) + " \(index)",
+          created: Int64(index), due: day(0), step: 0, last: nil, rating: nil,
+          deferred: nil, paused: false,
+          questions: index == 0 ? (1...24).map { "第 \($0) 个问题，检查从日程或节奏回到这张卡片时的位置。" } : nil)
+      }
+      let crowded = ReviewData(
+        version: 1, revision: UUID().uuidString, items: many, reminder: priorList.reminder)
+      _ = try store.save(crowded.json(), replacing: priorList.revision)
+      try await js("document.dispatchEvent(new Event('paper-review-refresh'))")
+      try await expect("all('.recall-list li').length===24", "loaded a long review card")
+      try await click(overviewTab)
+      try await click(".plan-today")
+      try await expect(
+        "all('.plan-topic').length===40 && q('.plan-list').scrollHeight>q('.plan-list').clientHeight+200 && q('.plan-month').getBoundingClientRect().bottom<=innerHeight",
+        "long queues scroll independently of the month")
+      try await click(".plan-more")
+      try await expect("all('.plan-topic').length===80", "show next batch on demand")
+      try await fit(450, 460)
+      try await click(cardsTab)
+      try await js("q('.review-pane').scrollTop=540")
+      try await wait(220)
+      for tab in [rhythmTab, overviewTab] {
+        try await click(tab)
+        try await expect(
+          "q('.review-pane').scrollWidth<=q('.review-pane').clientWidth+1",
+          "long titles fit compact review views")
+        try await click(cardsTab)
+        try await expect("Math.abs(q('.review-pane').scrollTop-540)<2", "long card keeps scroll position")
+      }
       try await expect("problems.length===0", "no script or rendering errors")
       try check(center.prompts == 1, "no unexpected system prompts")
       try check(

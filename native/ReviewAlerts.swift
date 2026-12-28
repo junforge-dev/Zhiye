@@ -9,7 +9,7 @@ struct ReviewAlert: Equatable {
   let time: String
   let count: Int
   var id: String { Self.prefix + day }
-  var body: String { "今天还有 \(count) 个重点待复习" }
+  var body: String { "今天可以复习 \(count) 个重点" }
 
   static func dayString(_ date: Date, _ calendar: Calendar) -> String {
     let c = calendar.dateComponents([.year, .month, .day], from: date)
@@ -182,7 +182,7 @@ struct ReviewAlert: Equatable {
       dates[alert.day] = alert.time
     }
     if state.reminder.enabled && !allowed {
-      onIssue?("macOS 通知未开启，仍可在复习图标上查看到期数")
+      onIssue?("macOS 通知未开启，仍可在侧栏查看今天的复习数量")
     }
   }
 }

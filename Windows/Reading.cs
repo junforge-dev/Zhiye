@@ -18,12 +18,13 @@ internal sealed class ReadingStore
     private const int Limit = 1024 * 1024;
 
     public ReadingStore(string data) { directory = Path.Combine(data, "Reading"); }
-    private string FileName(NoteLibrary library)
+    internal static string LibraryKey(NoteLibrary library)
     {
         using var hash = SHA256.Create();
-        var key = BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(library.Root.ToUpperInvariant()))).Replace("-", "");
-        return Path.Combine(directory, key + ".json");
+        return BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(library.Root.ToUpperInvariant()))).Replace("-", "");
     }
+
+    private string FileName(NoteLibrary library) => Path.Combine(directory, LibraryKey(library) + ".json");
 
     public async Task<string> Load(NoteLibrary library)
     {

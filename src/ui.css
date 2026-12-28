@@ -605,6 +605,16 @@ header button {
   min-height: 2.17rem;
   border-radius: 0.52rem;
 }
+.reading-progress {
+  pointer-events: none;
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 2px;
+  background: var(--accent);
+  opacity: 0.66;
+  transform-origin: left center;
+  transform: scaleX(0);
+}
 header > .history .lucide {
   width: 1.33em;
   height: 1.33em;
@@ -1250,53 +1260,6 @@ button.default:hover:not(:disabled) {
   background: var(--accent);
   animation: progress 1.15s ease-in-out infinite alternate;
 }
-.photo {
-  background: none;
-  width: 100vw;
-  height: 100vh;
-  max-width: none;
-  max-height: none;
-  border: 0;
-  padding: 0;
-  margin: 0;
-  color: white;
-}
-.photo::backdrop {
-  background: #14141bf0;
-}
-.photo-scroller {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  overflow: auto;
-  cursor: zoom-out;
-}
-.photo-scroller img {
-  margin: auto;
-  cursor: zoom-in;
-  object-fit: contain;
-  flex: none;
-}
-.photo-tools {
-  position: fixed;
-  bottom: 1rem;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  background: #363641ef;
-  border: 1px solid #ffffff1a;
-  padding: 0.25rem 0.55rem;
-  border-radius: 12px;
-}
-.photo-tools button .lucide,
-.photo-tools button:hover:not(:disabled) .lucide {
-  color: white;
-}
-.photo-tools button:hover {
-  background: #ffffff1a;
-}
 @keyframes appear {
   from {
     opacity: 0.1;
@@ -1348,7 +1311,7 @@ button.default:hover:not(:disabled) {
     gap: 0.06rem;
   }
   header .divider,
-  header .history:nth-of-type(3) {
+  header .history-forward {
     display: none;
   }
   .breadcrumb {
@@ -1357,7 +1320,7 @@ button.default:hover:not(:disabled) {
   }
 }
 @container reading (max-width: 490px) {
-  header .history,
+  header .favorite-note,
   .breadcrumb .folder-symbol {
     display: none;
   }
@@ -1491,4 +1454,81 @@ main[data-outline-space='true'] .find {
 [data-platform='windows'] * {
   scrollbar-width: thin;
   scrollbar-color: var(--border) transparent;
+}
+
+/* Revision controls live in the title bar. No inserted content or sticky rows
+   in the article itself, even for a multi-paragraph replacement. */
+.revision {
+  --revision-ink: #116e62;
+  display: flex;
+  align-items: center;
+  flex: none;
+  color: var(--revision-ink);
+  background: color-mix(in srgb, var(--revision-ink) 8%, var(--bg));
+  border-radius: 0.6rem;
+  padding-inline: 0.16rem;
+  font-variant-numeric: tabular-nums;
+}
+.dark .revision {
+  --revision-ink: #74d8c7;
+}
+header .revision button {
+  color: inherit;
+  min-height: 1.88rem;
+  min-width: 1.67rem;
+  font-weight: 540;
+  font-size: 0.86rem;
+  padding: 0 0.22rem;
+}
+header .revision button .lucide {
+  color: inherit;
+  width: 1.04rem;
+  height: 1.04rem;
+}
+header .revision button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--revision-ink) 11%, transparent);
+  color: inherit;
+}
+header .revision button:disabled {
+  opacity: 0.4;
+}
+header .revision .revision-label {
+  gap: 0.26rem;
+  padding-inline: 0.36rem;
+  white-space: nowrap;
+}
+@container reading (max-width: 700px) {
+  header .revision .revision-label .lucide {
+    display: none;
+  }
+  header:has(.revision) .history-forward,
+  header:has(.revision) .history + .divider {
+    display: none;
+  }
+}
+@container reading (max-width: 465px) {
+  header:has(.revision) .favorite-note,
+  header:has(.revision) .external,
+  header:has(.revision) .external + .divider {
+    display: none;
+  }
+}
+.article > [data-change-edge] {
+  --change-edge: #229784;
+}
+.dark .article > [data-change-edge] {
+  --change-edge: #58caba;
+}
+.article > [data-change-edge='content'] {
+  box-shadow: -5px 0 var(--bg), -8px 0 var(--change-edge);
+}
+.article > blockquote[data-change-edge='content'] {
+  border-left-color: var(--change-edge);
+  box-shadow: none;
+}
+.article > [data-change-edge='before'] {
+  box-shadow: 0 -5px var(--bg), 0 -7px var(--change-edge);
+}
+.article > [data-change-edge='after'] {
+  box-shadow: 0 5px var(--bg), 0 7px var(--change-edge);
 }

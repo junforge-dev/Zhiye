@@ -20,10 +20,14 @@ const host =
 export const windows = Boolean(host)
 export const revealLabel = windows ? '在资源管理器中显示' : '在访达中显示'
 export const shortcut = (key: string) => (windows ? 'Ctrl+' : '⌘ ') + key
+export const shiftShortcut = (key: string) => (windows ? 'Ctrl+Shift+' : '⇧ ⌘ ') + key
 const pending = new Map<number, { resolve(value: unknown): void; reject(reason: Error): void }>()
 let serial = 0
 
 if (host) {
+  window.paperInlineDemos = true
+  window.paperAnnotations = true
+  window.paperReviews = true
   document.documentElement.dataset.platform = 'windows'
   host.addEventListener('message', ({ data }) => {
     if (data.event) {

@@ -97,6 +97,9 @@
         try check(false, what)
       }
       func click(_ selector: String) async throws {
+        if selector.hasPrefix(".swatches ") {
+          try await expect("!!document.querySelector('\(selector)')", "theme chooser is visible", wait: 25)
+        }
         try await js("document.querySelector('\(selector)').click()")
         try await pause(260)
       }
@@ -122,7 +125,13 @@
         window.setContentSize(
           NSSize(width: min(width, area.width - 10), height: min(height, area.height - 10)))
         positionReaderWindow()
-        try await pause(380)
+        // AppKit applies the resize before WebKit receives its updated viewport.
+        // Wait for the responsive toolbar as well as the native window.
+        try await pause(100)
+        try await expect(
+          "Math.abs(innerWidth - \(Int(web.bounds.width))) < 2 && !!document.querySelector('.aa')",
+          "reader toolbar ready at window width \(Int(web.bounds.width))", wait: 50)
+        try await pause(100)
         try check(
           window.screen == monitor && area.contains(window.frame),
           "window on \(monitor.localizedName) \(window.frame)")
@@ -146,7 +155,7 @@
           <text x="40" y="66" font-size="29" fill="#102927">信号与时间</text>
           <script>window.executedSVG = true</script></svg>
           """
-        let body = "# 采样与波形\n\n" + (1...3).map { "![示意图](.assets/图%20\($0).svg)" }.joined(separator: "\n\n")
+        let body = "# 采样与波形 $\\frac{1}{T}$\n\n" + (1...3).map { "![示意图](.assets/图%20\($0).svg)" }.joined(separator: "\n\n")
         for i in 1...3 {
           try vector.write(to: folder.appendingPathComponent("图 \(i).svg"), atomically: true, encoding: .utf8)
         }
@@ -178,6 +187,7 @@
         try await expect("!!document.querySelector('.pub-primary:not(:disabled)')", "snapshot ready", wait: 60)
         try await expect("document.activeElement === document.querySelector('dialog.pub')", "initial focus on dialog, not close")
         try await js("window.shareBox = document.querySelector('.pub'); window.originalInput = shareBox.querySelector('.pub-title input')")
+        try await expect("originalInput.value === '采样与波形 〔公式〕'", "share title hides inline TeX")
         for i in [1, 4, 3] {
           try await click(".pub-days button:nth-child(\(i))")
         }

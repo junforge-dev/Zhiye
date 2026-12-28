@@ -93,6 +93,30 @@ import UserNotifications
     print(
       "PASS optional link, multiple questions, old records, invalid payloads and notification privacy"
     )
+    func result(_ day: String, _ rating: String = "clear") -> ReviewData.Result {
+      .init(day: day, rating: rating)
+    }
+    let past = [result("2026-02-28", "uncertain"), result("2026-02-26")]
+    var reviewed = ReviewData.Item(
+      id: linked.id, title: linked.title, created: linked.created, due: "2026-03-04", step: 1,
+      last: "2026-03-01", rating: "clear", deferred: nil, paused: false,
+      link: linked.link, questions: linked.questions, past: past)
+    let withHistory = try store.save(state([reviewed]).json(), replacing: withQuestions.revision)
+    let roundTrip = try store.load()
+    precondition(roundTrip == withHistory && roundTrip.items[0].past == past)
+    for history in [
+      [result("2026-03-01")], [result("2026-02-29")], [result("2026-02-28", "bad")],
+      [past[0], past[0]], (1900..<1990).map { result(String($0) + "-02-01") },
+    ] {
+      reviewed.past = history
+      precondition((try? store.save(state([reviewed]).json(), replacing: withHistory.revision)) == nil)
+    }
+    var ungraded = first
+    ungraded.past = past
+    precondition((try? store.save(state([ungraded]).json(), replacing: withHistory.revision)) == nil)
+    let preserved = try store.load()
+    precondition(preserved == withHistory)
+    print("PASS actual review history round trip, invalid results rejected without overwriting")
     let invalid = Data("invalid".utf8)
     try invalid.write(to: store.file)
     precondition((try? store.load()) == nil)

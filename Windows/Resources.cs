@@ -18,6 +18,12 @@ internal sealed class Resources
     private readonly Func<NoteLibrary> current;
     private readonly Action<string, string> send;
     private readonly HashSet<string> dependencies = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, byte[]> staged = new(StringComparer.Ordinal);
+    private const string DemoHeaders =
+        "Content-Security-Policy: sandbox allow-scripts; default-src 'none'; " +
+        "script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; " +
+        "font-src data:; media-src data: blob:; base-uri 'none'; form-action 'none'; " +
+        "frame-ancestors https://app.zhiye.invalid\r\nReferrer-Policy: no-referrer\r\n";
     private string? page;
     public string Selected { get; set; } = "";
 
@@ -58,6 +64,25 @@ internal sealed class Resources
 
     public string? Affected(string[] paths) => page != null && dependencies.Overlaps(paths) ? page : null;
     public void Reset() { page = null; dependencies.Clear(); }
+    public void ClearDemos() => staged.Clear();
+
+    // Each explicit Run gets a fresh origin and exactly one document response.
+    // A stopped card can disappear before WebView2 requests it.
+    public string StageDemo(string html)
+    {
+        if (html.Length == 0 || html.Length > 68 * 1024 * 1024)
+            throw new IOException("演示为空或过大。");
+        var url = $"https://{Guid.NewGuid():N}.demo.zhiye.invalid/index.html";
+        staged.Add(url, Encoding.UTF8.GetBytes(html));
+        ExpireDemo(url);
+        return url;
+    }
+
+    private async void ExpireDemo(string url)
+    {
+        await Task.Delay(TimeSpan.FromSeconds(20));
+        staged.Remove(url);
+    }
 
     private static string? Relative(NoteLibrary library, string raw)
     {
@@ -68,7 +93,7 @@ internal sealed class Resources
 
     private void NavigateFrame(object? sender, CoreWebView2NavigationStartingEventArgs e)
     {
-        if (e.Uri == "about:blank") return;
+        if (e.Uri == "about:blank" || staged.ContainsKey(e.Uri)) return;
         e.Cancel = true;
         var path = Relative(current(), e.Uri);
         if (path == null) return;
@@ -106,7 +131,8 @@ internal sealed class Resources
         stream.CopyTo(output);
         if (name != "index.html") return output.ToArray();
         string html = Encoding.UTF8.GetString(output.ToArray())
-            .Replace("paperres:", "https://*.notes.zhiye.invalid");
+            .Replace("paperres:", "https://*.notes.zhiye.invalid")
+            .Replace("paperdemo:", "https://*.demo.zhiye.invalid");
         return Encoding.UTF8.GetBytes(html);
     }
 
@@ -119,6 +145,13 @@ internal sealed class Resources
         try
         {
             if (e.Request.Method != "GET") { e.Response = Missing(); return; }
+            if (e.ResourceContext == CoreWebView2WebResourceContext.Document &&
+                staged.TryGetValue(raw, out var document))
+            {
+                staged.Remove(raw);
+                e.Response = Reply(document, Mime[".html"], headers: DemoHeaders);
+                return;
+            }
             if (raw == Index || raw == App + "paper.css" || raw == App + "paper.js" || raw == App + "diagrams.js")
             {
                 string name = raw.Substring(App.Length);

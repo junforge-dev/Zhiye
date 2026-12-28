@@ -61,7 +61,7 @@ export function parseNote(key: string, text: string, signal: AbortSignal): Promi
     }
     w.postMessage({
       text,
-      demos: !windows && window.paperInlineDemos === true,
+      demos: window.paperInlineDemos === true,
     })
   })
 }

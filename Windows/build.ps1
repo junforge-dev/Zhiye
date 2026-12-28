@@ -8,8 +8,8 @@ if (!(Test-Path node_modules)) {
   npm ci --no-fund --no-audit
   if ($LASTEXITCODE) { throw 'npm ci failed' }
 }
-node --test script/reading.test.mjs
-if ($LASTEXITCODE) { throw 'Reading state tests failed' }
+node --test script/reading.test.mjs script/review.test.mjs
+if ($LASTEXITCODE) { throw 'Reading or review state tests failed' }
 npm run build
 if ($LASTEXITCODE) { throw 'Frontend build failed' }
 $stage = 'dist/windows/Zhiye'

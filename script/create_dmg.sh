@@ -35,7 +35,10 @@ done
 ditto --norsrc --noextattr "$APP" "$STAGE/纸页.app"
 codesign --verify --deep --strict "$STAGE/纸页.app"
 ln -s /Applications "$STAGE/Applications"
-cp "guides/quickstart.txt" "$STAGE/使用说明.txt"
+# Stamp the version from the signed application, never from a previous guide.
+sed "1s/^纸页 · Mac 使用说明$/纸页 $VERSION · Mac 使用说明/" \
+  "guides/quickstart.txt" > "$STAGE/使用说明.txt"
+grep -Fxq "纸页 $VERSION · Mac 使用说明" "$STAGE/使用说明.txt"
 cp "guides/给 AI 的提示词-复习.txt" "$STAGE/"
 mkdir "$STAGE/交互笔记"
 cp "guides/波形与延迟.md" "guides/交互演示模板.md" "guides/图表与本地演示.md" \
